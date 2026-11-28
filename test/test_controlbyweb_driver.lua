@@ -312,6 +312,28 @@ do
   T.eq("a temperature again is shown", Variables["Sensor 1 Temp"], "72.5")
 end
 
+T.section("A sensor that keeps reading no temperature")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load({ ["IP Address"] = "192.0.2.10", ["Log Level"] = "4 - Debug", ["Log Mode"] = "Print" })
+  --- How many lines in `output` say a reading is not a temperature.
+  local function noted(output)
+    local _, count = output:gsub("not a temperature", "")
+    return count
+  end
+  module.values.oneWireSensor1 = "x.x"
+  local _, _, output = T.capture(function()
+    CBW.clock.run(9000)
+  end)
+  T.eq("is logged once over three polls", noted(output), 1)
+  module.values.oneWireSensor1 = "45.0 %"
+  _, _, output = T.capture(function()
+    CBW.clock.run(9000)
+  end)
+  T.eq("and once more when its reading changes", noted(output), 1)
+end
+
 T.section("A device bound to a connection")
 do
   CBW.fresh()

@@ -83,6 +83,10 @@ local gPoints = {}
 --- @type table<string, boolean>
 local gNotified = {}
 
+--- The reading each sensor last logged as not a temperature, by key, so a run of them logs once.
+--- @type table<string, string>
+local gNotTemperature = {}
+
 --- Whether the last request failed, so a run of failures logs once.
 local gFailing = false
 
@@ -275,8 +279,14 @@ local function onState(state)
       end
       if point.class == "TEMPERATURE_VALUE" and temperatureScale(point) == nil then
         -- Its variable and connection keep the last temperature
-        log:debug("%s reads %s, not a temperature", point.connection, point.text)
+        if gNotTemperature[point.key] ~= point.text then
+          gNotTemperature[point.key] = point.text
+          log:debug("%s reads %s, not a temperature", point.connection, point.text)
+        end
       else
+        if point.key ~= nil then
+          gNotTemperature[point.key] = nil
+        end
         local changed = values:update(point.variable, variableValue(point), point.varType)
         if binding ~= nil and (changed or not gNotified[point.key]) then
           notify(point, binding)
