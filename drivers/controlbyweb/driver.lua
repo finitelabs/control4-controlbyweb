@@ -78,6 +78,12 @@ local POLL_TIMER = "Poll"
 --- Temperature scale names by the letter a module gives after a reading.
 local SCALE_NAMES = { C = "CELSIUS", F = "FAHRENHEIT", K = "KELVIN" }
 
+--- The kinds each programming command's list offers.
+local RELAY_KINDS = { [points.Kind.RELAY] = true, [points.Kind.DIGITAL_IO] = true }
+local REGISTER_KINDS = { [points.Kind.REGISTER] = true }
+local COUNTER_KINDS = { [points.Kind.COUNTER] = true }
+local ANALOG_OUTPUT_KINDS = { [points.Kind.ANALOG_OUTPUT] = true }
+
 --- Set once OnDriverLateInit has replayed the properties.
 local gInitialized = false
 
@@ -549,7 +555,7 @@ local function onFailure(failure)
   end
   gFailing = true
   if #gQueued > 0 then
-    log:warn("%d programming command(s) dropped: the module has not answered", #gQueued)
+    log:warn("%d programming command(s) dropped; the module has not answered", #gQueued)
     gQueued = {}
   end
   if failure.unauthorized or failure.secure then
@@ -651,12 +657,6 @@ end
 --#endif
 
 -- ─── Programming commands ──────────────────────────────────────────────────
-
---- The kinds each programming command's list offers.
-local RELAY_KINDS = { [points.Kind.RELAY] = true, [points.Kind.DIGITAL_IO] = true }
-local REGISTER_KINDS = { [points.Kind.REGISTER] = true }
-local COUNTER_KINDS = { [points.Kind.COUNTER] = true }
-local ANALOG_OUTPUT_KINDS = { [points.Kind.ANALOG_OUTPUT] = true }
 
 --- A point's name in a command's list: the driver's name for it, then its name on the module.
 --- @param point ControlByWebPoint

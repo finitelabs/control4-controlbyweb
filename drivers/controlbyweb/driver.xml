@@ -8,7 +8,7 @@
   <controlmethod>ip</controlmethod>
   <driver>DriverWorks</driver>
   <copyright>Copyright 2026 Finite Labs, LLC. All rights reserved.</copyright>
-  <created>11/28/2026 12:00:00 PM</created>
+  <created>11/28/2026 09:53:41 AM</created>
   <modified/>
   <combo>true</combo>
   <minimum_os_version>3.3.0</minimum_os_version>
@@ -131,7 +131,7 @@
         <name>Username</name>
         <type>STRING</type>
         <default>admin</default>
-        <description>The module's username. Leave the username and password blank for a module without one.</description>
+        <description>The module's username, blank for a module without a login.</description>
       </property>
       <property>
         <name>Password</name>

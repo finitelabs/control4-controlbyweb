@@ -806,7 +806,7 @@ do
   CBW.load(IP)
   local sensor = CBW.bindingId("Temperature 1")
   local relay = CBW.bindingId("Relay 1")
-  CBW.told = {}
+  CBW.clearTold()
   module.down = true
   CBW.clock.run(15000)
   T.eq("is told its reading is unavailable, once", CBW.commandsTold(sensor), { "VALUE_UNAVAILABLE" })

@@ -31,6 +31,7 @@ them, and its settings all carry over.
 
 - [System Requirements](#system-requirements)
 - [Features](#features)
+- [Compatibility](#compatibility)
 - [Installer Setup](#installer-setup)
   - [Driver Installation](#driver-installation)
   - [Updating from the earlier ControlByWeb driver](#updating-from-the-earlier-controlbyweb-driver)
@@ -40,8 +41,8 @@ them, and its settings all carry over.
       - [Driver Settings](#driver-settings)
       - [Module Settings](#module-settings)
     - [Driver Actions](#driver-actions)
-  - [Programming Reference](#programming-reference)
   - [Connections](#connections)
+  - [Programming Reference](#programming-reference)
 - [Support](#support)
 - [Changelog](#changelog)
 
@@ -67,6 +68,25 @@ them, and its settings all carry over.
 - Polling at the rate the module recommends
 - Installs over the earlier ControlByWeb driver and keeps its connections,
   variables and settings
+
+# <span style="color:#004e7c">Compatibility</span>
+
+The driver is tested with these models:
+
+| Model               | Type                             |
+| ------------------- | -------------------------------- |
+| X-401               | Relays, inputs and sensors       |
+| X-405               | Temperature and humidity sensors |
+| X-410               | Relays, inputs and a sensor      |
+| X-412               | Relays and analog inputs         |
+| X-417               | Analog outputs                   |
+| X-418               | Analog inputs                    |
+| X-420               | Digital I/O                      |
+| X-400 expansion     | Relays and inputs                |
+| WebRelay            | A relay and an input             |
+| WebRelay-10 Plus    | Relays and inputs                |
+| XW-210-I            | A relay, an input and sensors    |
+| WebRelay (original) | A relay and an input             |
 
 # <span style="color:#004e7c">Installer Setup</span>
 
@@ -118,7 +138,8 @@ changes it on all of them.
 ##### Update Channel \[ **_Production_** | Prerelease \]
 
 Selects which releases the driver installs: `Production` installs releases only,
-and `Prerelease` also installs test builds.
+and `Prerelease` also installs test builds. Changing it on one ControlByWeb
+driver changes it on all of them.
 
 #### Driver Settings
 
@@ -158,44 +179,50 @@ Sets the logging mode. Default is `Off`. It turns itself off after three hours.
 
 ##### IP Address
 
-The module's address on the network.
+Sets the module's address on the network: the address that opens the module's
+own page in a browser. The driver connects to a new address as soon as it is
+set.
 
 ##### Use HTTPS \[ **_Off_** | On \]
 
-When On, the driver reaches the module over a secure connection, so its login
-and readings are encrypted on the network. Default is `Off`. The module must
-have HTTPS turned on in its own settings. The driver does not check the module's
-certificate, since a module's certificate is not issued by a public authority.
+Turns the secure connection to the module on or off. When On, the driver reaches
+the module over a secure connection, so its login and readings are encrypted on
+the network. Default is `Off`. The module must have HTTPS turned on in its own
+settings. The driver does not check the module's certificate, since a module's
+certificate is not issued by a public authority.
 
 ##### Username
 
-The module's username. Default is `admin`. Leave the username and password blank
-for a module without a login.
+Sets the module's username. Default is `admin`. Leave the username and password
+blank for a module without a login.
 
 ##### Password
 
-The module's password. Default is `webrelay`. The driver sends it in a request
-header, never in the address.
+Sets the module's password. Default is `webrelay`. The driver sends it in a
+request header, never in the address.
 
 ##### Last Poll Time (read-only)
 
-When the driver last read the module.
+Displays when the driver last read the module.
 
 ##### Model Number (read-only)
 
-The module's model, or `N/A` for a model that does not report it.
+Displays the module's model. It shows `n/a` until the module first answers, and
+`N/A` for a model that does not report it.
 
 ##### Serial Number (read-only)
 
-The module's serial number, or `N/A` for a model that does not report it.
+Displays the module's serial number. It shows `n/a` until the module first
+answers, and `N/A` for a model that does not report it.
 
 ##### Firmware Revision (read-only)
 
-The module's firmware version, or `N/A` for a model that does not report it.
+Displays the module's firmware version. It shows `n/a` until the module first
+answers, and `N/A` for a model that does not report it.
 
 ##### Onboard Timestamp (read-only)
 
-The time on the module's clock, in seconds.
+Displays the time on the module's clock, in seconds.
 
 ### Driver Actions
 
@@ -203,6 +230,33 @@ The time on the module's clock, in seconds.
 
 Installs the latest release on the Update Channel from GitHub for every
 ControlByWeb driver, regardless of the current version.
+
+## Connections
+
+The driver adds a connection for each point the module reports. `N` is the
+point's number on the module.
+
+| Connection      | Type                      | Description                                                                             |
+| --------------- | ------------------------- | --------------------------------------------------------------------------------------- |
+| `Relay N`       | Relay (provider)          | Shows the relay's state, and turns it on, off, toggles it or pulses it on command       |
+| `Digital I/O N` | Relay (provider)          | Shows the digital I/O's state, and turns it on, off, toggles it or pulses it on command |
+| `Input N`       | Contact sensor (provider) | Shows whether the input is on                                                           |
+| `Temperature N` | Temperature (provider)    | Shows the sensor's temperature                                                          |
+| `Humidity N`    | Humidity (provider)       | Shows the sensor's humidity                                                             |
+
+A new connection takes the name set for its point on the module, and a
+connection the project already has keeps its name. A relay pulsed with a time
+stays on for that time. Without one, it stays on for the module's own pulse
+time, and a digital I/O stays on for one second. A digital I/O's pulse still
+ends on time after a Director restart or a driver update.
+
+A humidity sensor shows its reading on its `Humidity N` connection and variable,
+and gets no `Temperature N` connection. A sensor gets its connection at its
+first reading. A temperature sensor with nothing plugged into its port keeps the
+last temperature it read on its connection and its `Sensor N Temp` variable, and
+a humidity sensor keeps its last humidity. While the module does not answer, a
+device bound to a `Temperature N` or `Humidity N` connection is told its reading
+is unavailable.
 
 ## Programming Reference
 
@@ -243,47 +297,21 @@ point's number on the module.
 Each command lists the points the module last reported, with the name set on the
 module after the driver's name when it has one.
 
-| Command              | Description                                                            |
-| -------------------- | ---------------------------------------------------------------------- |
-| `Set Relay`          | Turns a relay or digital I/O on or off                                 |
-| `Toggle Relay`       | Toggles a relay or digital I/O                                         |
-| `Pulse Relay`        | Turns a relay or digital I/O on for the seconds given                  |
-| `Pulse Relay If Off` | Pulses a relay or digital I/O only if it is off                        |
-| `Set Register`       | Sets a register to a number                                            |
-| `Set Counter`        | Sets a counter to a number                                             |
-| `Set Analog Output`  | Sets an analog output to a number, in the unit the output is set up in |
+| Command              | Parameters               | Description                                                            |
+| -------------------- | ------------------------ | ---------------------------------------------------------------------- |
+| `Set Relay`          | Relay, State (On or Off) | Turns a relay or digital I/O on or off                                 |
+| `Toggle Relay`       | Relay                    | Toggles a relay or digital I/O                                         |
+| `Pulse Relay`        | Relay, Seconds           | Turns a relay or digital I/O on for the seconds given                  |
+| `Pulse Relay If Off` | Relay, Seconds           | Pulses a relay or digital I/O only if it is off                        |
+| `Set Register`       | Register, Value          | Sets a register to a number                                            |
+| `Set Counter`        | Counter, Value           | Sets a counter to a number                                             |
+| `Set Analog Output`  | Output, Value            | Sets an analog output to a number, in the unit the output is set up in |
 
 A relay pulsed with no seconds stays on for the module's own pulse time, and a
 digital I/O for one second. Seconds that are not a positive number are ignored,
 with a warning in the log, and a pulse lasts at most a day. A command sent
-before the driver first reads the module runs once it does.
-
-## Connections
-
-The driver adds a connection for each point the module reports. `N` is the
-point's number on the module.
-
-| Connection      | Type                      | Description                                                                             |
-| --------------- | ------------------------- | --------------------------------------------------------------------------------------- |
-| `Relay N`       | Relay (provider)          | Shows the relay's state, and turns it on, off, toggles it or pulses it on command       |
-| `Digital I/O N` | Relay (provider)          | Shows the digital I/O's state, and turns it on, off, toggles it or pulses it on command |
-| `Input N`       | Contact sensor (provider) | Shows whether the input is on                                                           |
-| `Temperature N` | Temperature (provider)    | Shows the sensor's temperature                                                          |
-| `Humidity N`    | Humidity (provider)       | Shows the sensor's humidity                                                             |
-
-A new connection takes the name set for its point on the module, and a
-connection the project already has keeps its name. A relay pulsed with a time
-stays on for that time. Without one, it stays on for the module's own pulse
-time, and a digital I/O stays on for one second. A digital I/O's pulse still
-ends on time after a Director restart or a driver update.
-
-A humidity sensor shows its reading on its `Humidity N` connection and variable,
-and gets no `Temperature N` connection. A sensor gets its connection at its
-first reading. A temperature sensor with nothing plugged into its port keeps the
-last temperature it read on its connection and its `Sensor N Temp` variable, and
-a humidity sensor keeps its last humidity. While the module does not answer, a
-device bound to a `Temperature N` or `Humidity N` connection is told its reading
-is unavailable.
+before the driver first reads the module waits for that first reading. If the
+module does not answer, the command is dropped and logged.
 
 # <span style="color:#004e7c">Support</span>
 
@@ -291,6 +319,8 @@ If you have any questions or issues integrating this driver with Control4, you
 can file an issue on GitHub:
 
 https://github.com/finitelabs/control4-controlbyweb/issues/new
+
+<a href="https://www.buymeacoffee.com/derek.miller" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
 
 # <span style="color:#004e7c">Changelog</span>
 

@@ -11,7 +11,14 @@ local points = require("controlbyweb.points")
 local xml2lua = require("xml.xml2lua")
 
 require("drivers-common-public.global.lib")
+require("drivers-common-public.global.url")
 require("lib.utils")
+
+--- Seconds a request may take. A module on the local network answers in well under one.
+local TIMEOUT_S = 5
+
+--- The state page with each reading's unit, as the 400 Series and numbered models both serve it.
+local STATE_PATH = "/state.xml?showUnits=1"
 
 --- @class ControlByWebFailure
 --- @field error string What went wrong, for the log.
@@ -37,28 +44,23 @@ require("lib.utils")
 local Api = {}
 Api.__index = Api
 
---- Seconds a request may take. A module on the local network answers in well under one.
-local TIMEOUT = 5
-
---- The state page with each reading's unit, as the 400 Series and numbered models both serve it.
-local STATE_PATH = "/state.xml?showUnits=1"
-
+--- Creates an API for a module that is not set yet.
 --- @return ControlByWebApi api
 function Api:new()
   return setmetatable({ _generation = 0, _polling = false, _sent = 0, _shown = 0, _https = false }, self)
 end
 
 --- Sets what receives the states the module answers with and the requests it does not answer.
---- @param handlers ControlByWebHandlers
+--- @param handlers ControlByWebHandlers The state and failure handlers.
 function Api:setHandlers(handlers)
   self._handlers = handlers
 end
 
 --- Sets the module's address, login and scheme, and drops every answer still to come. A blank
 --- address leaves the module unset.
---- @param host string?
---- @param username string?
---- @param password string?
+--- @param host string? The module's address.
+--- @param username string? The module's username.
+--- @param password string? The module's password.
 --- @param https boolean? Whether to reach the module over HTTPS.
 function Api:configure(host, username, password, https)
   host = tostring(host or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -74,13 +76,14 @@ function Api:configure(host, username, password, https)
   self._dialect = nil
 end
 
+--- Whether the module's address is set.
 --- @return boolean configured True once the module's address is set.
 function Api:isConfigured()
   return self._host ~= nil
 end
 
 --- GETs a path from the module. An answer for an earlier configure rejects as stale.
---- @param path string
+--- @param path string The page's path, with its query.
 --- @return Deferred<string, ControlByWebFailure> body
 function Api:_get(path)
   if not self:isConfigured() then
@@ -88,7 +91,7 @@ function Api:_get(path)
   end
   local generation = self._generation
   local headers = self._authorization and { Authorization = self._authorization } or nil
-  local options = { timeout = TIMEOUT }
+  local options = { timeout = TIMEOUT_S }
   if self._https then
     -- A module serves its own self-signed certificate, which no authority can vouch for
     options.ssl_verify_host = false
@@ -115,7 +118,7 @@ end
 
 --- The datavalues of an XML page, or nil for a page that is not one: a module answers a page it
 --- does not have with its web page.
---- @param body string
+--- @param body string The page as the module served it.
 --- @return table<string, any>? datavalues
 local function datavalues(body)
   local ok, parsed = pcall(ParseXml, body)
@@ -126,7 +129,7 @@ end
 --- Reads the state page, with a command's query when given, and hands what the module answers to
 --- the handlers. An answer to a request sent before one already shown is not shown: a poll
 --- answered after a command would show the state from before it.
---- @param query string?
+--- @param query string? A command's query, without the leading &.
 --- @return Deferred<ControlByWebState, ControlByWebFailure> state
 function Api:_state(query)
   self._sent = self._sent + 1
@@ -168,7 +171,7 @@ function Api:_state(query)
 end
 
 --- A page's element names in page order, or nil for a page that is not a state page.
---- @param body string
+--- @param body string The page as the module served it.
 --- @return string[]? tags
 local function tagOrder(body)
   if IsEmpty(body) then
@@ -244,7 +247,7 @@ end
 
 --- A number as a query value: plain decimal with at most three places, URL-encoded. Nil for one
 --- that is not finite.
---- @param value number
+--- @param value number The number to send.
 --- @return string? text
 local function queryNumber(value)
   if value ~= value or value == math.huge or value == -math.huge then
@@ -254,18 +257,16 @@ local function queryNumber(value)
   if text == "-0" then
     text = "0"
   end
-  return (text:gsub("[^%w%.%-]", function(c)
-    return string.format("%%%02X", c:byte())
-  end))
+  return URLEncode(text)
 end
 
 --- The query that sets a relay or digital I/O, in the form the module's dialect documents: relayN on
 --- the 400 Series, relayNState on the numbered models and before the module first answers, as both
 --- take it, and relayState on the original WebRelay. Digital I/O takes digitalION.
---- @param kind ControlByWebPointKind
---- @param index string
---- @param value string
---- @param dialect ControlByWebDialect?
+--- @param kind ControlByWebPointKind A relay or digital I/O.
+--- @param index string The point's number on the module.
+--- @param value string The value the module takes: 0, 1, 2 to pulse or 5 to toggle.
+--- @param dialect ControlByWebDialect? The dialect of the module's last state.
 --- @return string query
 local function command(kind, index, value, dialect)
   if kind == points.Kind.DIGITAL_IO then
@@ -279,9 +280,9 @@ local function command(kind, index, value, dialect)
 end
 
 --- Turns a relay or digital I/O on or off.
---- @param kind ControlByWebPointKind
---- @param index string
---- @param on boolean
+--- @param kind ControlByWebPointKind A relay or digital I/O.
+--- @param index string The point's number on the module.
+--- @param on boolean Whether to turn it on.
 --- @return Deferred<ControlByWebState, ControlByWebFailure> state The module's state after it.
 function Api:set(kind, index, on)
   log:debug("Setting %s%s %s", kind, index, on and "on" or "off")
@@ -290,7 +291,7 @@ end
 
 --- Toggles a relay. The 400 Series toggles it itself; an older model is sent the opposite of
 --- the state last read.
---- @param index string
+--- @param index string The relay's number on the module.
 --- @param on boolean The relay's state last read.
 --- @return Deferred<ControlByWebState, ControlByWebFailure> state The module's state after it.
 function Api:toggle(index, on)
@@ -302,8 +303,8 @@ end
 --- Pulses a relay: on, then off after `seconds`, or after the module's own pulse time without
 --- one. The pulse time goes ahead of the command, as the module applies it to the pulse that
 --- follows it.
---- @param index string
---- @param seconds number?
+--- @param index string The relay's number on the module.
+--- @param seconds number? How long the pulse lasts.
 --- @return Deferred<ControlByWebState, ControlByWebFailure> state The module's state after it.
 function Api:pulse(index, seconds)
   log:debug("Pulsing relay%s for %s", index, seconds or "the module's pulse time")
@@ -318,7 +319,7 @@ end
 --- Sets a register, counter or analog output to a number: registerN, countN and analogOutputN,
 --- as the 400 Series and the numbered models take them.
 --- @param tag string The point's tag, such as register1.
---- @param value number
+--- @param value number The number to set it to.
 --- @return Deferred<ControlByWebState, ControlByWebFailure> state The module's state after it.
 function Api:write(tag, value)
   log:debug("Setting %s to %s", tag, value)
