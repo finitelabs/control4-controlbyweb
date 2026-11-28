@@ -153,17 +153,23 @@ class Device:
                 items.append(("minRecRefresh", str(self.profile["min_rec_refresh"])))
         return items
 
-    def diagnostics_items(self):
+    def diagnostics_items(self, json_extra=False):
         self.tick()
         if self.api == API_400:
-            return [
+            items = [
                 ("modelNumber", self.model),
                 ("firmwareRevision", self.firmware),
                 ("serialNumber", self.serial),
                 ("vin", self.value("vin")),
+            ]
+            # Measured: diagnostics.json carries minRecRefresh, diagnostics.xml does not.
+            if json_extra and "min_rec_refresh" in self.profile:
+                items.append(("minRecRefresh", str(self.profile["min_rec_refresh"])))
+            items += [
                 ("utcTime", self.value("utcTime")),
                 ("timezoneOffset", self.value("timezoneOffset")),
             ]
+            return items
         return [(k, str(v)) for k, v in self.diagnostics.items()]
 
     def has_diagnostics(self):

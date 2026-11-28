@@ -61,7 +61,8 @@ async def test_diagnostics_400(mock):
         "utcTime",
         "timezoneOffset",
     }
-    assert (await get(inst, "/diagnostics.json")).json()["modelNumber"] == "X-410-E"
+    j = (await get(inst, "/diagnostics.json")).json()
+    assert j["modelNumber"] == "X-410-E" and j["minRecRefresh"] == "3"
 
 
 async def test_missing_page_is_200_with_html(mock):

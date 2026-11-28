@@ -207,7 +207,7 @@ class Instance:
         if stem == "diagnostics" and ext in ("xml", "json") and d.has_diagnostics():
             if d.api != API_400:
                 d.clear_diagnostics(params)
-            return self.page(d.diagnostics_items(), ext), False
+            return self.page(d.diagnostics_items(json_extra=(ext == "json")), ext), False
         pages = {"state": False}
         if d.has_custom_state():
             pages["customState"] = True
