@@ -10,6 +10,8 @@ Marketing images for the driver's DriverCentral listing. Each banner and photo i
 | `product-card-300x300.png` | 300x300 | The listing's product card, written by `make icons` from `resources/Driver Icons.sketch` |
 | `photos/1-...` onward | 2000x2000 | Listing photos, uploaded in number order |
 
+The product card, the driver's icons and the documentation header use ControlByWeb's mark, its official PNG from controlbyweb.com (https://controlbyweb.com/wp-content/uploads/2024/06/cropped-CBW-Favicon-V2-270x270.png), placed unedited. ControlByWeb publishes the mark only up to 270 px, so the larger icons are enlarged from it.
+
 `assets/` holds what the pages share: the Finite Labs logo, `scene.js`, which draws the banners' art, and the brand's logo as `brand-mark.png`.
 
 `description.md` is the listing's description, written as below. `make build` turns it into `dist/drivercentral/listing/description.html`, with `##` as the editor's section headings, for pasting into the listing. The Revisions tab comes from the build too, as `listing/revisions.html`, and the build copies the product card, banners and listing photos beside them. A tag build's drivercentral artifact holds the whole upload.
