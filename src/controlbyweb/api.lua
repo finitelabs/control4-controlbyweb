@@ -27,6 +27,7 @@ require("lib.utils")
 --- @field _handlers ControlByWebHandlers?
 --- @field _generation integer Counts configures, so an answer for an earlier one is dropped.
 --- @field _polling boolean Whether a poll waits for its answer.
+--- @field _again boolean Whether a read was asked for while a poll waited, so another follows it.
 --- @field _sent integer Counts state reads and commands sent.
 --- @field _shown integer The count of the latest one whose answer was shown.
 --- @field _dialect ControlByWebDialect? The dialect of the last state shown, which commands are sent in.
@@ -41,7 +42,7 @@ local STATE_PATH = "/state.xml?showUnits=1"
 
 --- @return ControlByWebApi api
 function Api:new()
-  return setmetatable({ _generation = 0, _polling = false, _sent = 0, _shown = 0 }, self)
+  return setmetatable({ _generation = 0, _polling = false, _again = false, _sent = 0, _shown = 0 }, self)
 end
 
 --- Sets what receives the states the module answers with and the requests it does not answer.
@@ -65,6 +66,7 @@ function Api:configure(host, username, password)
   end
   self._generation = self._generation + 1
   self._polling = false
+  self._again = false
   self._dialect = nil
 end
 
@@ -187,9 +189,23 @@ function Api:poll()
   local function done()
     if generation == self._generation then
       self._polling = false
+      if self._again then
+        self._again = false
+        self:poll()
+      end
     end
   end
   self:_state():next(done, done)
+end
+
+--- Reads the module's state now. When a poll still waits for its answer, another follows it, as
+--- that answer may be from before the change that asked for this read.
+function Api:refresh()
+  if self._polling then
+    self._again = true
+    return
+  end
+  self:poll()
 end
 
 --- Reads how often the module asks to be polled, from state.json on the 400 Series. Resolves nil

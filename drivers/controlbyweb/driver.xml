@@ -131,6 +131,21 @@
         <description>The module's password.</description>
       </property>
       <property>
+        <name>Push Port</name>
+        <type>RANGED_INTEGER</type>
+        <minimum>0</minimum>
+        <maximum>65535</maximum>
+        <default>9100</default>
+        <description>The port a 400 Series module's Remote Services sends its changes to. 0 turns it off.</description>
+      </property>
+      <property>
+        <name>Push Status</name>
+        <type>STRING</type>
+        <default>Off</default>
+        <readonly>true</readonly>
+        <description>Whether the module is sending its changes.</description>
+      </property>
+      <property>
         <name>Last Poll Time</name>
         <type>STRING</type>
         <default>n/a</default>

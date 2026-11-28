@@ -5,6 +5,8 @@
 -- connection, and every reading as a variable. A relay or digital I/O connection takes the relay
 -- commands. It installs over the earlier ControlByWeb driver in place and keeps its connections,
 -- variables and settings; src/controlbyweb/earlier.lua converts the readings that driver saved.
+-- A 400 Series module set up for Remote Services also tells the driver of each change over a link
+-- the driver listens for (src/controlbyweb/push.lua), and the driver reads its state at once.
 
 --#ifndef DRIVERCENTRAL
 DRIVER_GITHUB_REPO = "finitelabs/control4-controlbyweb"
@@ -35,6 +37,7 @@ local githubUpdater = require("lib.github-updater")
 local Api = require("controlbyweb.api")
 local earlier = require("controlbyweb.earlier")
 local points = require("controlbyweb.points")
+local push = require("controlbyweb.push")
 
 --- The persist key lib.values keeps its records under, where the earlier driver kept its readings.
 local VALUES_PERSIST_KEY = "Values"
@@ -68,6 +71,9 @@ local VALUES_WRITE_BEHIND_MS = ONE_MINUTE
 
 local POLL_TIMER = "Poll"
 
+--- How often a module that pushes its changes is still polled, in case a push is lost.
+local PUSH_POLL_MS = 30 * ONE_SECOND
+
 --- Temperature scale names by the letter a module gives after a reading.
 local SCALE_NAMES = { C = "CELSIUS", F = "FAHRENHEIT", K = "KELVIN" }
 
@@ -76,6 +82,29 @@ local gInitialized = false
 
 --- The poll interval in use.
 local gPollMs = DEFAULT_POLL_MS
+
+--- The poll interval the module asks for, or the default.
+local gRefreshMs = DEFAULT_POLL_MS
+
+--- The port the Remote Services server listens on, or nil when it is off.
+--- @type integer?
+local gPushPort = nil
+
+--- What each Remote Services link has sent that is not yet a whole state page, by handle.
+--- @type table<integer, string>
+local gPushBuffers = {}
+
+--- The handle of the module's Remote Services link once it has sent a state page.
+--- @type integer?
+local gPushLink = nil
+
+--- The address the module's link came from.
+--- @type string?
+local gPushAddress = nil
+
+--- Addresses a link was refused from, so each is logged once.
+--- @type table<string, boolean>
+local gPushRefused = {}
 
 --- When the diagnostics page was last read, in C4:GetTime milliseconds.
 --- @type number?
@@ -419,11 +448,55 @@ local function poll()
   api:readDiagnostics():next(showDiagnostics, function() end)
 end
 
---- Polls the module every `ms`.
---- @param ms number
-local function startPolling(ms)
-  gPollMs = ms
-  SetTimer(POLL_TIMER, ms, poll, true)
+--- Polls the module at the rate it asks for, or every PUSH_POLL_MS while it pushes its changes.
+local function startPolling()
+  gPollMs = gPushLink ~= nil and math.max(gRefreshMs, PUSH_POLL_MS) or gRefreshMs
+  SetTimer(POLL_TIMER, gPollMs, poll, true)
+end
+
+-- ─── Remote Services ───────────────────────────────────────────────────────
+
+--- @param status string
+local function setPushStatus(status)
+  UpdateProperty("Push Status", status)
+end
+
+--- The Push Status while no module link is open.
+local function waitingStatus()
+  return string.format("Waiting for the module on port %d", gPushPort)
+end
+
+--- Forgets the module's link, and polls at the module's rate again while it is connected.
+local function pushLinkClosed()
+  gPushLink = nil
+  if gPushPort ~= nil then
+    setPushStatus(waitingStatus())
+  end
+  if Timer[POLL_TIMER] ~= nil then
+    startPolling()
+  end
+end
+
+--- Listens for the module's Remote Services link on the Push Port, or stops listening at 0.
+local function startPushServer()
+  log:trace("startPushServer()")
+  if gPushPort ~= nil then
+    pcall(C4.DestroyServer, C4)
+  end
+  gPushBuffers = {}
+  gPushRefused = {}
+  if gPushLink ~= nil then
+    pushLinkClosed()
+  end
+  local port = tointeger(Properties["Push Port"]) or 0
+  if port < 1 then
+    gPushPort = nil
+    setPushStatus("Off")
+    return
+  end
+  gPushPort = port
+  setPushStatus(string.format("Starting on port %d", port))
+  C4:CreateServer(port, "", false)
 end
 
 -- ─── Connection ────────────────────────────────────────────────────────────
@@ -432,6 +505,12 @@ end
 local function connect()
   log:trace("connect()")
   CancelTimer(POLL_TIMER)
+  if gPushLink ~= nil and not push.fromModule(gPushAddress, Properties["IP Address"]) then
+    -- A link from the module set before is not this module's
+    C4:ServerCloseClient(gPushLink)
+    gPushBuffers[gPushLink] = nil
+    pushLinkClosed()
+  end
   gFailing = false
   gDiagnosticsAt = nil
   gNotified = {}
@@ -453,16 +532,18 @@ local function connect()
     return
   end
   setStatus("Connecting")
-  startPolling(DEFAULT_POLL_MS)
+  gRefreshMs = DEFAULT_POLL_MS
+  startPolling()
   poll()
   api:readRefresh():next(function(seconds)
     if seconds == nil then
       return
     end
     local ms = InRange(math.floor(seconds * ONE_SECOND), MIN_POLL_MS, MAX_POLL_MS)
-    if ms ~= gPollMs then
+    if ms ~= gRefreshMs then
       log:debug("Polling every %d ms, as the module asks", ms)
-      startPolling(ms)
+      gRefreshMs = ms
+      startPolling()
     end
   end, function()
     -- A module without state.json is polled at the default
@@ -713,6 +794,72 @@ function EC.Update_Drivers()
 end
 --#endif
 
+-- ─── Remote Services server callbacks ──────────────────────────────────────
+
+function OnServerStatusChanged(nPort, strStatus)
+  log:trace("OnServerStatusChanged(%s, %s)", nPort, strStatus)
+  -- Closing the previous port reports it offline after the new one is open
+  if gPushPort == nil or tointeger(nPort) ~= gPushPort then
+    return
+  end
+  if strStatus == "ONLINE" then
+    if gPushLink == nil then
+      setPushStatus(waitingStatus())
+    end
+  else
+    log:warn("Can't listen for the module on port %d (%s)", gPushPort, tostring(strStatus))
+    setPushStatus(string.format("Port %d is not available", gPushPort))
+  end
+end
+
+function OnServerConnectionStatusChanged(nHandle, nPort, strStatus)
+  log:trace("OnServerConnectionStatusChanged(%s, %s, %s)", nHandle, nPort, strStatus)
+  if strStatus == "ONLINE" then
+    return
+  end
+  gPushBuffers[nHandle] = nil
+  if nHandle == gPushLink then
+    log:info("The module's Remote Services link closed")
+    pushLinkClosed()
+  end
+end
+
+function OnServerDataIn(nHandle, strData, strClientAddress)
+  log:trace("OnServerDataIn(%s, %d byte(s), %s)", nHandle, #tostring(strData or ""), strClientAddress)
+  if not gInitialized or not api:isConfigured() or not push.fromModule(strClientAddress, Properties["IP Address"]) then
+    local address = tostring(strClientAddress)
+    if not gPushRefused[address] then
+      gPushRefused[address] = true
+      log:warn("Refusing a Remote Services link from %s; only the module at the IP Address is taken", address)
+    end
+    gPushBuffers[nHandle] = nil
+    C4:ServerCloseClient(nHandle)
+    return
+  end
+  local pages, rest = push.pages((gPushBuffers[nHandle] or "") .. tostring(strData or ""))
+  gPushBuffers[nHandle] = rest
+  if pages == 0 then
+    return
+  end
+  -- One ACK per state page; the module closes a link it hears none on within 10 seconds
+  for _ = 1, pages do
+    C4:ServerSend(nHandle, "ACK")
+  end
+  if gPushLink ~= nHandle then
+    if gPushLink ~= nil then
+      C4:ServerCloseClient(gPushLink)
+      gPushBuffers[gPushLink] = nil
+    end
+    log:info("The module pushes its changes; polling every %d s as well", PUSH_POLL_MS / ONE_SECOND)
+    gPushLink = nHandle
+    gPushAddress = strClientAddress
+    setPushStatus("Receiving changes from the module")
+    startPolling()
+  end
+  -- The page pushed has no units, which tell a humidity from a temperature and give its scale
+  api:refresh()
+end
+
 -- ─── Lifecycle ─────────────────────────────────────────────────────────────
 
 function OnDriverInit()
@@ -780,6 +927,9 @@ function OnDriverDestroyed()
   log:trace("OnDriverDestroyed()")
   values:flush()
   KillAllTimers()
+  if gPushPort ~= nil then
+    pcall(C4.DestroyServer, C4)
+  end
 end
 
 -- ─── Property handlers (OPC dispatch) ──────────────────────────────────────
@@ -829,6 +979,11 @@ end
 function OPC.Password()
   log:trace("OPC.Password()")
   connect()
+end
+
+function OPC.Push_Port(propertyValue)
+  log:trace("OPC.Push_Port(%s)", propertyValue)
+  startPushServer()
 end
 
 function OPC.Automatic_Updates(propertyValue)

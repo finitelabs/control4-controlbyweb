@@ -37,6 +37,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   only if it is off, and to set registers, counters and analog outputs
 - Added the names set on the module to new connections and to the commands'
   lists
+- Added instant updates from 400 Series modules that send their changes through
+  Remote Services
   <!-- #ifdef DRIVERCENTRAL -->
 - Added a Support Code property, a Cloud Monitoring property, Enabled by
   default, and a Diagnostics Snapshot action

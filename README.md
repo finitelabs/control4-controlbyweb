@@ -32,6 +32,7 @@ them, and its settings all carry over.
 - [Features](#features)
 - [Installer Setup](#installer-setup)
   - [Driver Installation](#driver-installation)
+  - [Instant updates from a 400 Series module](#instant-updates-from-a-400-series-module)
   - [Updating from the earlier ControlByWeb driver](#updating-from-the-earlier-controlbyweb-driver)
   - [Driver Setup](#driver-setup)
     - [Driver Properties](#driver-properties)
@@ -64,6 +65,7 @@ them, and its settings all carry over.
 - Programming commands for relays, registers, counters and analog outputs
 - New connections named as on the module
 - Polling at the rate the module recommends
+- Instant updates from 400 Series modules that send their changes
 - Installs over the earlier ControlByWeb driver and keeps its connections,
   variables and settings
 
@@ -94,6 +96,26 @@ If it does not connect, check the address opens the module's own page in a
 browser on the same network, then set
 [`Log Mode`](#log-mode--off--print--log--print-and-log-) to `Print` and check
 the Lua output window.
+
+## Instant updates from a 400 Series module
+
+The driver reads the module every few seconds. A 400 Series module can also tell
+the driver of each change the moment it happens, through its Remote Services
+setting. In the module's own setup pages:
+
+1. Turn on Remote Services.
+
+1. Set the server to the Control4 controller's address, and the port to the
+   driver's [`Push Port`](#push-port).
+
+1. Add a task that sends the device state to the remote service whenever an
+   input or relay changes.
+
+[`Push Status`](#push-status-read-only) shows
+`Receiving changes from the module` once the module connects. The driver then
+reads the module less often, and still reads it in case a change is missed. Each
+module needs its own Push Port, and the driver takes changes only from the
+module at its IP Address.
 
 ## Updating from the earlier ControlByWeb driver
 
@@ -161,6 +183,24 @@ for a module without a login.
 
 The module's password. Default is `webrelay`. The driver sends it in a request
 header, never in the address.
+
+##### Push Port
+
+The port the driver listens on for a 400 Series module's changes. Default is
+`9100`. Set it to `0` to stop listening. See
+[Instant updates from a 400 Series module](#instant-updates-from-a-400-series-module).
+
+##### Push Status (read-only)
+
+Whether the module sends its changes:
+
+- `Receiving changes from the module`: the module is connected and sends each
+  change.
+- `Waiting for the module on port N`: the driver listens and the module has not
+  connected.
+- `Port N is not available`: another driver uses the port. Set a different Push
+  Port.
+- `Off`: Push Port is `0`.
 
 ##### Last Poll Time (read-only)
 
@@ -313,3 +353,5 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   only if it is off, and to set registers, counters and analog outputs
 - Added the names set on the module to new connections and to the commands'
   lists
+- Added instant updates from 400 Series modules that send their changes through
+  Remote Services

@@ -260,6 +260,39 @@ function C4:GetDevicesByC4iName()
   return {}
 end
 
+--- The controller's TCP server, as the driver uses it for Remote Services: the ports it listens
+--- on, what it sent to each client handle, and the handles it closed.
+M.server = { ports = {}, sent = {}, closed = {} }
+
+--- Forgets what the server did.
+function M.server.reset()
+  M.server.ports, M.server.sent, M.server.closed = {}, {}, {}
+end
+
+--- What the server sent a handle, joined.
+--- @param handle integer
+--- @return string
+function M.server.sentTo(handle)
+  return table.concat(M.server.sent[handle] or {})
+end
+
+function C4:CreateServer(port)
+  table.insert(M.server.ports, port)
+end
+
+function C4:DestroyServer()
+  table.insert(M.server.ports, "destroyed")
+end
+
+function C4:ServerSend(handle, data)
+  M.server.sent[handle] = M.server.sent[handle] or {}
+  table.insert(M.server.sent[handle], data)
+end
+
+function C4:ServerCloseClient(handle)
+  M.server.closed[handle] = true
+end
+
 local xml = assert(read(M.XML))
 F.answerConfig(xml)
 
