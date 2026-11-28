@@ -920,7 +920,7 @@ function OnDriverInit()
   -- There from the first load, so programming can use them before the module answers
   for _, name in ipairs(points.INFO_VARIABLES) do
     if values:getValue(name) == nil then
-      values:update(name, "n/a", "STRING")
+      values:update(name, "N/A", "STRING")
     end
   end
 end

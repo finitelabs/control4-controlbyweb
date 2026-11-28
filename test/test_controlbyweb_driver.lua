@@ -442,7 +442,7 @@ do
     Variables["Serial Number"],
     Variables["Model Number"],
     Variables["Firmware Revision"],
-  }, { "n/a", "n/a", "n/a", "n/a" })
+  }, { "N/A", "N/A", "N/A", "N/A" })
 end
 
 T.section("A refused login")
