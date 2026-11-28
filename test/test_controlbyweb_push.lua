@@ -1,7 +1,8 @@
 --- Remote Services push from a 400 Series module: the driver listens on the Push Port, answers
 --- each state page with ACK, reads the state at once, takes links only from the module at the IP
 --- Address, closes idle and surplus links, and polls less often, but still polls, while the
---- module pushes.
+--- module pushes. In Push mode it tries once to turn on the module's Remote Services through its
+--- setup pages, and in Poll mode turns off only what it turned on.
 ---
 --- Run from the driver root:
 ---   make test
@@ -14,8 +15,11 @@ local push = require("controlbyweb.push")
 
 local IP = { ["IP Address"] = "192.0.2.10", ["Connection Mode"] = "Push" }
 
---- What Push Status asks for while it waits for the module on port 9100.
-local WAITING = "Set the module's Remote Services to 192.0.2.1 port 9100"
+--- Push Status while it waits for the module on port 9100.
+local WAITING = "Waiting for the module on port 9100"
+
+--- Push Status once the driver could not turn on the module's Remote Services.
+local FALLBACK = "Polling; turn on Remote Services on the module: server 192.0.2.1, port 9100"
 
 --- `props` in Push mode.
 --- @param props table
@@ -25,6 +29,12 @@ local function pushMode(props)
   return props
 end
 local LINK = 7
+
+--- What the driver saved of the Remote Services it turned on.
+--- @return table?
+function CBW_persisted()
+  return require("lib.persist"):get("RemoteServicesTurnedOn")
+end
 
 --- What a module sends on its link: its connection string, then its state page.
 --- @param module table
@@ -113,10 +123,10 @@ do
   CBW.Module.new("x410-e")
   CBW.load(IP)
   T.eq("it listens on 9100", CBW.server.ports, { 9100 })
-  T.eq("starting", Properties["Push Status"], "Starting on port 9100")
   OnServerStatusChanged(9100, "ONLINE")
-  T.eq("then names what to set on the module", Properties["Push Status"], WAITING)
+  T.eq("then waits for the module", Properties["Push Status"], WAITING)
   T.truthy("and shows the Push Port", CBW.shown["Push Port"])
+  T.truthy("and the Push Address", CBW.shown["Push Address"])
   OnServerStatusChanged(9100, "OFFLINE")
   T.eq("a port it can't take is said", Properties["Push Status"], "Port 9100 is not available")
 
@@ -124,7 +134,7 @@ do
   OnPropertyChanged("Push Port")
   T.eq("a new port closes the old one first", CBW.server.ports, { 9100, "destroyed 9100", 9200 })
   OnServerStatusChanged(9100, "OFFLINE")
-  T.eq("the old port going offline says nothing", Properties["Push Status"], "Starting on port 9200")
+  T.eq("the old port going offline says nothing", Properties["Push Status"], "Waiting for the module on port 9200")
   open(LINK, 9100)
   OnServerDataIn(LINK, "<datavalues><relay1>1</relay1></datavalues>", "192.0.2.10", "49152")
   T.eq("a link on the old port is not answered", CBW.server.sentTo(LINK), "")
@@ -134,6 +144,7 @@ do
   T.eq("Poll stops listening on it", CBW.server.ports, { 9100, "destroyed 9100", 9200, "destroyed 9200" })
   T.eq("and says so", Properties["Push Status"], "Off")
   T.falsy("and hides the Push Port", CBW.shown["Push Port"])
+  T.falsy("and the Push Address", CBW.shown["Push Address"])
 
   Properties["Push Port"] = "9100"
   Properties["Connection Mode"] = "Push"
@@ -285,6 +296,149 @@ do
   OnPropertyChanged("IP Address")
   T.truthy("another module closes it", CBW.server.closed[LINK])
   T.eq("and waits again", Properties["Push Status"], WAITING)
+end
+
+--- How many times the setup form was read and submitted.
+--- @param module table
+--- @return integer reads
+--- @return integer submits
+local function setupCalls(module)
+  return #module:requestsTo("/adv-network.json"), #module.submits
+end
+
+T.section("Turning on the module's Remote Services")
+do
+  local module = listening()
+  local submit = module.submits[1]
+  T.truthy("the setup form is submitted", submit)
+  T.eq("to the page the module's setup submits to", submit.path, "/adv-network.srv")
+  T.eq(
+    "with its login",
+    Select(submit.headers, "Authorization"),
+    "Basic " .. C4:Base64Encode(Properties["Username"] .. ":" .. Properties["Password"])
+  )
+  local expected = CBW.setupForm()
+  expected.gen1_remoteServicesEnabled = "1"
+  expected.gen1_rmtSrvVersion = "1"
+  expected.gen1_rmtSrvUseClientCert = "0"
+  expected.gen1_rmtSrvHostName = "192.0.2.1"
+  expected.gen1_rmtSrvPort = "9100"
+  expected.gen1_rmtSrvInterval = "1"
+  expected.gen1_modbusMode = nil
+  T.eq("every other field is sent as served, the disabled one left out", submit.fields, expected)
+  T.eq("it waits for the module", Properties["Push Status"], WAITING)
+  T.eq("and remembers it turned it on", CBW_persisted(), { module = "192.0.2.10", server = "192.0.2.1", port = 9100 })
+
+  linkAndSend(LINK, connectionAndState(module))
+  CBW.clock.run(3 * 60000)
+  T.eq("a link in time keeps the module's status", Properties["Push Status"], "Receiving changes from the module")
+end
+
+T.section("The module does not link in time")
+do
+  local module = listening()
+  CBW.clock.run(2 * 60000)
+  T.eq("the status says what to set on the module", Properties["Push Status"], FALLBACK)
+  local before = reads(module)
+  CBW.clock.run(9000)
+  T.eq("and it polls at the module's rate", reads(module) - before, 3)
+  CBW.clock.run(30 * 60000)
+  T.eq("it tries once", { setupCalls(module) }, { 1, 1 })
+
+  Properties["Push Port"] = "9200"
+  OnPropertyChanged("Push Port")
+  T.eq("a new Push Port tries again, once", { setupCalls(module) }, { 2, 2 })
+  OnServerConnectionStatusChanged(LINK, 9200, "ONLINE")
+  OnServerDataIn(LINK, connectionAndState(module), "192.0.2.10", "49152")
+  T.eq("and a link after the fallback is taken", Properties["Push Status"], "Receiving changes from the module")
+end
+
+T.section("A module already sending elsewhere")
+do
+  CBW.fresh()
+  CBW.server.reset()
+  local module = CBW.Module.new("x410-e")
+  module.form.gen1_remoteServicesEnabled = "1"
+  CBW.load(IP)
+  T.eq("ControlByWeb's cloud is left as it is", #module.submits, 0)
+  T.eq("and the status says what to set", Properties["Push Status"], FALLBACK)
+
+  module.form.gen1_rmtSrvHostName = "192.0.2.1"
+  module.form.gen1_rmtSrvPort = "9100"
+  Properties["Connection Mode"] = "Poll"
+  OnPropertyChanged("Connection Mode")
+  Properties["Connection Mode"] = "Push"
+  OnPropertyChanged("Connection Mode")
+  T.eq("one already sending to the driver is not written", #module.submits, 0)
+  T.eq("and is waited for", Properties["Push Status"], WAITING)
+  Properties["Connection Mode"] = "Poll"
+  OnPropertyChanged("Connection Mode")
+  T.eq("nor turned off in Poll mode, as the driver did not turn it on", #module.submits, 0)
+end
+
+T.section("The setup pages refuse")
+do
+  CBW.fresh()
+  CBW.server.reset()
+  local module = CBW.Module.new("x410-e")
+  module.refuseSubmit = true
+  CBW.load(IP)
+  T.eq("a refused submit says what to set", Properties["Push Status"], FALLBACK)
+  T.eq("and is not remembered as turned on", CBW_persisted(), nil)
+
+  CBW.fresh()
+  CBW.server.reset()
+  module = CBW.Module.new("x410-e")
+  module.noSetup = true
+  CBW.load(IP)
+  T.eq("a module without the setup page says what to set", Properties["Push Status"], FALLBACK)
+  T.eq("and sends nothing", #module.submits, 0)
+end
+
+T.section("Setup values served as text")
+do
+  CBW.fresh()
+  CBW.server.reset()
+  local module = CBW.Module.new("x410-e")
+  module.setupAsText = true
+  CBW.load(IP)
+  T.eq("are read as well", module.form.gen1_remoteServicesEnabled, "1")
+end
+
+T.section("A Push Address")
+do
+  local module = listening(pushMode({ ["IP Address"] = "192.0.2.10", ["Push Address"] = " 198.51.100.15 " }))
+  T.eq("is what the module is set to send to", module.form.gen1_rmtSrvHostName, "198.51.100.15")
+  Properties["Push Address"] = "198.51.100.16"
+  OnPropertyChanged("Push Address")
+  T.eq("a new one tries again", module.form.gen1_rmtSrvHostName, "198.51.100.16")
+  CBW.clock.run(2 * 60000)
+  T.eq(
+    "and the fallback names it",
+    Properties["Push Status"],
+    "Polling; turn on Remote Services on the module: server 198.51.100.16, port 9100"
+  )
+end
+
+T.section("Poll mode turns off only what the driver turned on")
+do
+  local module = listening()
+  Properties["Connection Mode"] = "Poll"
+  OnPropertyChanged("Connection Mode")
+  T.eq("what it turned on is turned off", module.form.gen1_remoteServicesEnabled, "0")
+  T.eq("and forgotten", CBW_persisted(), nil)
+
+  module = listening()
+  module.form.gen1_rmtSrvHostName = "203.0.113.5"
+  Properties["Connection Mode"] = "Poll"
+  OnPropertyChanged("Connection Mode")
+  T.eq("one the integrator set elsewhere since is left on", module.form.gen1_remoteServicesEnabled, "1")
+  T.eq("and forgotten", CBW_persisted(), nil)
+
+  module = listening()
+  CBW.reload("restart")
+  CBW.load({ ["IP Address"] = "192.0.2.10" })
+  T.eq("a start in Poll mode turns off what it turned on", module.form.gen1_remoteServicesEnabled, "0")
 end
 
 T.finish()

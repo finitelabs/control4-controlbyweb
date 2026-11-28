@@ -38,7 +38,8 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added the names set on the module to new connections and to the commands'
   lists
 - Added a Push connection mode, which takes each change a 400 Series module
-  sends through its Remote Services and shows what to enter on the module
+  sends through its Remote Services, tries once to turn Remote Services on, and
+  otherwise shows what to set on the module
   <!-- #ifdef DRIVERCENTRAL -->
 - Added a Support Code property, a Cloud Monitoring property, Enabled by
   default, and a Diagnostics Snapshot action

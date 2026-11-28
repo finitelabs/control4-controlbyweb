@@ -102,20 +102,32 @@ the Lua output window.
 The driver reads the module every few seconds. A 400 Series module can also send
 each change the moment it happens, through its Remote Services setting.
 
-1. Set [`Connection Mode`](#connection-mode--poll--push-) to `Push`.
-   [`Push Status`](#push-status-read-only) then shows the address and port to
-   enter on the module.
+Set [`Connection Mode`](#connection-mode--poll--push-) to `Push`. The driver
+then tries once to turn on the module's Remote Services itself, with the
+module's [`Username`](#username) and [`Password`](#password). It does this
+through the module's own setup pages, which ControlByWeb does not publish for
+other systems to use, so it may not work on every module. It leaves Remote
+Services alone when the module already sends to another server, such as
+ControlByWeb's cloud. Setting Connection Mode back to `Poll` turns Remote
+Services off again, only if the driver turned it on.
+
+If the module has not connected two minutes later,
+[`Push Status`](#push-status-read-only) shows
+`Polling; turn on Remote Services on the module: server <address>, port <port>`
+and the driver reads the module every few seconds as before. Turn it on by hand:
 
 1. On the module's setup pages, open General Settings, then Advanced Network
    Settings, and find Remote Services.
 
-1. Set Enable to Yes and Version to 1. Enter the address from Push Status in
+1. Set Enable to Yes and Version to 1. Enter the server from Push Status in
    Server Name/IP Address and its port in Server Port. Leave Connection String
    blank.
 
 1. Set Connection Interval, from 1 to 60 minutes. The module sends its state at
    that interval, and a shorter one reconnects sooner after the link drops.
    Press Submit.
+
+Either way, to have each change sent at once:
 
 1. On the Control/Logic tab, add a conditional task for the inputs and relays to
    watch, with the action Send Device State to Remote Service, so each change is
@@ -205,13 +217,24 @@ Series module sends. See
 The port the driver listens on for the module's changes, shown in `Push` mode.
 Default is `9100`.
 
+##### Push Address
+
+The address the module sends its changes to, shown in `Push` mode. Leave it
+blank to use the controller's own address. Set it when the module reaches the
+controller at a different address.
+
 ##### Push Status (read-only)
 
 Whether the module sends its changes:
 
-- `Set the module's Remote Services to <address> port <port>`: the driver
-  listens, and the module has not connected. Enter that address and port on the
-  module.
+- `Turning on the module's Remote Services`: the driver is setting the module to
+  send its changes.
+- `Waiting for the module on port N`: the driver listens, and the module has not
+  connected yet.
+- `Polling; turn on Remote Services on the module: server <address>, port <port>`:
+  the driver could not turn it on, or the module did not connect. Set it on the
+  module as in
+  [Instant updates from a 400 Series module](#instant-updates-from-a-400-series-module).
 - `Receiving changes from the module`: the module is connected and sends each
   change.
 - `Starting on port N`: the driver is opening the port.
@@ -373,4 +396,5 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added the names set on the module to new connections and to the commands'
   lists
 - Added a Push connection mode, which takes each change a 400 Series module
-  sends through its Remote Services and shows what to enter on the module
+  sends through its Remote Services, tries once to turn Remote Services on, and
+  otherwise shows what to set on the module

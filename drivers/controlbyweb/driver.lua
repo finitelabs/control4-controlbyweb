@@ -40,6 +40,7 @@ local Api = require("controlbyweb.api")
 local earlier = require("controlbyweb.earlier")
 local points = require("controlbyweb.points")
 local push = require("controlbyweb.push")
+local setup = require("controlbyweb.setup")
 
 --- The persist key lib.values keeps its records under, where the earlier driver kept its readings.
 local VALUES_PERSIST_KEY = "Values"
@@ -87,6 +88,15 @@ local MAX_PUSH_LINKS = 4
 
 local PUSH_SWEEP_TIMER = "PushSweep"
 
+--- How long after turning on the module's Remote Services its link has to arrive.
+local PUSH_SETUP_WAIT_MS = 2 * ONE_MINUTE
+
+local PUSH_SETUP_TIMER = "PushSetup"
+
+--- The persist key for the Remote Services the driver turned on: { module, server, port }. Poll
+--- mode turns off only these.
+local SETUP_PERSIST_KEY = "RemoteServicesTurnedOn"
+
 --- Temperature scale names by the letter a module gives after a reading.
 local SCALE_NAMES = { C = "CELSIUS", F = "FAHRENHEIT", K = "KELVIN" }
 
@@ -127,6 +137,12 @@ local gPushAddress = nil
 --- Addresses a link was refused from, so each is logged once.
 --- @type table<string, boolean>
 local gPushRefused = {}
+
+--- Counts attempts to turn on the module's Remote Services, so an earlier one's answer is dropped.
+local gSetupAttempt = 0
+
+--- Whether the latest attempt failed, so the module's Remote Services is the integrator's to set.
+local gSetupFailed = false
 
 --- When the diagnostics page was last read, in C4:GetTime milliseconds.
 --- @type number?
@@ -483,13 +499,25 @@ local function setPushStatus(status)
   UpdateProperty("Push Status", status)
 end
 
---- The Push Status while no module link is open: what to enter on the module.
+--- @param text string?
+--- @return string
+local function trimmed(text)
+  return (tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+--- The address the module links to: the Push Address, or the controller's own.
+--- @return string
+local function pushServer()
+  local address = trimmed(Properties["Push Address"])
+  return address ~= "" and address or tostring(C4:GetControllerNetworkAddress())
+end
+
+--- The Push Status while no module link is open.
 local function waitingStatus()
-  return string.format(
-    "Set the module's Remote Services to %s port %d",
-    tostring(C4:GetControllerNetworkAddress()),
-    gPushPort
-  )
+  if gSetupFailed then
+    return string.format("Polling; turn on Remote Services on the module: server %s, port %d", pushServer(), gPushPort)
+  end
+  return string.format("Waiting for the module on port %d", gPushPort)
 end
 
 --- Forgets the module's link, and polls at the module's rate again while it is connected.
@@ -533,7 +561,10 @@ local function stopPushServer()
   gPushPort = nil
   gPushLinks = {}
   gPushRefused = {}
+  gSetupAttempt = gSetupAttempt + 1
+  gSetupFailed = false
   CancelTimer(PUSH_SWEEP_TIMER)
+  CancelTimer(PUSH_SETUP_TIMER)
   if gPushLink ~= nil then
     pushLinkClosed()
   end
@@ -545,7 +576,9 @@ end
 local function startPushServer()
   log:trace("startPushServer()")
   local pushMode = Properties["Connection Mode"] == "Push"
-  C4:SetPropertyAttribs("Push Port", pushMode and constants.SHOW_PROPERTY or constants.HIDE_PROPERTY)
+  for _, name in ipairs({ "Push Port", "Push Address" }) do
+    C4:SetPropertyAttribs(name, pushMode and constants.SHOW_PROPERTY or constants.HIDE_PROPERTY)
+  end
   local port = tointeger(Properties["Push Port"]) or 0
   local numeric = push.isNumeric(Properties["IP Address"])
   if pushMode and port >= 1 and numeric and port == gPushPort then
@@ -564,6 +597,115 @@ local function startPushServer()
   setPushStatus(string.format("Starting on port %d", port))
   C4:CreateServer(port, "", false)
   SetTimer(PUSH_SWEEP_TIMER, PUSH_SWEEP_MS, sweepPushLinks, true)
+end
+
+--- The module's setup pages, through the IP Address and login.
+--- @return ModuleSetup
+local function moduleSetup()
+  return setup.new(trimmed(Properties["IP Address"]), Properties["Username"], Properties["Password"])
+end
+
+--- Says the module's Remote Services is the integrator's to set, and polls on.
+--- @param reason string
+local function setupFailed(reason)
+  log:warn("Couldn't turn on the module's Remote Services (%s); polling instead", reason)
+  gSetupFailed = true
+  if gPushLink == nil and gPushPort ~= nil then
+    setPushStatus(waitingStatus())
+  end
+end
+
+--- Tries once to turn on the module's Remote Services through its setup pages, which ControlByWeb
+--- does not publish as an API, then waits PUSH_SETUP_WAIT_MS for its link. A module already
+--- linking to another server, the ControlByWeb cloud's or any other, is left as it is.
+local function turnOnRemoteServices()
+  log:trace("turnOnRemoteServices()")
+  gSetupAttempt = gSetupAttempt + 1
+  gSetupFailed = false
+  CancelTimer(PUSH_SETUP_TIMER)
+  if not gInitialized or gPushPort == nil or gPushLink ~= nil or not api:isConfigured() then
+    return
+  end
+  local attempt, server, port, host = gSetupAttempt, pushServer(), gPushPort, trimmed(Properties["IP Address"])
+  local module = moduleSetup()
+  setPushStatus("Turning on the module's Remote Services")
+  module
+    :read()
+    :next(function(form)
+      if attempt ~= gSetupAttempt then
+        return
+      end
+      local current = setup.settings(form)
+      if current.enabled and current.host == server and current.port == port then
+        return
+      end
+      local ours = persist:get(SETUP_PERSIST_KEY)
+      local mine = type(ours) == "table"
+        and ours.module == host
+        and ours.server == current.host
+        and ours.port == current.port
+      if current.enabled and not mine then
+        return reject("it sends to " .. current.host)
+      end
+      return module:write(setup.turnedOn(form, server, port)):next(function()
+        log:info("Turned on the module's Remote Services, to %s port %d", server, port)
+        persist:set(SETUP_PERSIST_KEY, { module = host, server = server, port = port })
+      end)
+    end)
+    :next(function()
+      if attempt ~= gSetupAttempt or gPushLink ~= nil then
+        return
+      end
+      setPushStatus(waitingStatus())
+      SetTimer(PUSH_SETUP_TIMER, PUSH_SETUP_WAIT_MS, function()
+        if attempt == gSetupAttempt and gPushLink == nil then
+          setupFailed("the module did not link")
+        end
+      end)
+    end, function(reason)
+      if attempt == gSetupAttempt then
+        setupFailed(tostring(reason))
+      end
+    end)
+end
+
+--- Turns the module's Remote Services off once, only when the driver turned it on and it still
+--- sends where the driver set it.
+local function turnOffRemoteServices()
+  log:trace("turnOffRemoteServices()")
+  local ours = persist:get(SETUP_PERSIST_KEY)
+  if not gInitialized or type(ours) ~= "table" or not api:isConfigured() then
+    return
+  end
+  if ours.module ~= trimmed(Properties["IP Address"]) then
+    return
+  end
+  local module = moduleSetup()
+  module
+    :read()
+    :next(function(form)
+      local current = setup.settings(form)
+      if not current.enabled or current.host ~= ours.server or current.port ~= ours.port then
+        persist:delete(SETUP_PERSIST_KEY)
+        return
+      end
+      return module:write(setup.turnedOff(form)):next(function()
+        log:info("Turned off the module's Remote Services")
+        persist:delete(SETUP_PERSIST_KEY)
+      end)
+    end)
+    :next(nil, function(reason)
+      log:warn("Couldn't turn off the module's Remote Services (%s)", tostring(reason))
+    end)
+end
+
+--- One attempt to set the module's Remote Services for the Connection Mode.
+local function setRemoteServices()
+  if Properties["Connection Mode"] == "Push" then
+    turnOnRemoteServices()
+  else
+    turnOffRemoteServices()
+  end
 end
 
 -- ─── Connection ────────────────────────────────────────────────────────────
@@ -943,6 +1085,8 @@ function OnServerDataIn(nHandle, strData, strClientAddress)
     log:info("The module pushes its changes; polling every %d s as well", PUSH_POLL_MS / ONE_SECOND)
     gPushLink = nHandle
     gPushAddress = strClientAddress
+    gSetupFailed = false
+    CancelTimer(PUSH_SETUP_TIMER)
     setPushStatus("Receiving changes from the module")
     startPolling()
   end
@@ -1004,6 +1148,7 @@ function OnDriverLateInit()
 
   gInitialized = true
   connect()
+  setRemoteServices()
   --#ifdef DRIVERCENTRAL
   drivercentral:startGate(licenseChanged)
   --#endif
@@ -1075,11 +1220,18 @@ end
 function OPC.Connection_Mode(propertyValue)
   log:trace("OPC.Connection_Mode(%s)", propertyValue)
   startPushServer()
+  setRemoteServices()
 end
 
 function OPC.Push_Port(propertyValue)
   log:trace("OPC.Push_Port(%s)", propertyValue)
   startPushServer()
+  turnOnRemoteServices()
+end
+
+function OPC.Push_Address(propertyValue)
+  log:trace("OPC.Push_Address(%s)", propertyValue)
+  turnOnRemoteServices()
 end
 
 function OPC.Automatic_Updates(propertyValue)

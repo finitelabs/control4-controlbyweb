@@ -59,6 +59,83 @@ M.Module = Module
 --- @type FakeModule?
 M.current = nil
 
+--- The kind of each Advanced Network setup field the fake serves: a radio button, a choice, or
+--- text by default.
+local SETUP_KINDS = {
+  gen1_remoteServicesEnabled = "r",
+  gen1_rmtSrvVersion = "s",
+  gen1_rmtSrvUseClientCert = "s",
+  gen1_modbusMode = "s",
+}
+
+--- The Advanced Network setup a module comes with: Remote Services off and set for ControlByWeb's
+--- cloud, as a new 400 Series module is. Its SNMP password stands for the fields a write resends.
+--- @return table<string, string>
+function M.setupForm()
+  return {
+    gen1_remoteServicesEnabled = "0",
+    gen1_rmtSrvVersion = "2",
+    gen1_rmtSrvUseClientCert = "1",
+    gen1_rmtSrvHostName = "devices.controlbyweb.cloud",
+    gen1_rmtSrvPort = "8000",
+    gen1_rmtSrvInterval = "30",
+    gen1_rmtSrvConnString = "",
+    gen1_snmpV3AgentAuthPass = "snmp pass&word",
+    gen1_mtu = "1500",
+    gen1_modbusMode = "0",
+  }
+end
+
+--- adv-network.json as a module serves it: each field under its page marker.
+--- @return table<string, string[]>
+function Module:setupValues()
+  local values = {}
+  for name, value in pairs(self.form) do
+    local kind = SETUP_KINDS[name] or "t"
+    if kind == "t" then
+      values["t " .. name] = { value, "80" }
+    else
+      local mark = kind == "r" and "checked" or "selected"
+      values[kind .. " " .. name .. " " .. value] = { mark }
+      local other = value == "1" and "0" or "1"
+      values[kind .. " " .. name .. " " .. other] = { "" }
+    end
+  end
+  return values
+end
+
+--- Takes a submit of the setup form, as adv-network.srv does: each field sent is set. `refuseSubmit`
+--- answers it with an error.
+--- @param url string
+--- @param body string
+--- @param headers table?
+--- @return integer code
+function Module:submit(url, body, headers)
+  local path = url:match("^http://[^/]+(/[^?]*)")
+  local fields = {}
+  for key, value in tostring(body):gmatch("([^&=]+)=([^&]*)") do
+    local function decode(text)
+      return (
+        text:gsub("%+", " "):gsub("%%(%x%x)", function(hex)
+          return string.char(tonumber(hex, 16))
+        end)
+      )
+    end
+    fields[decode(key)] = decode(value)
+  end
+  table.insert(self.submits, { path = path, fields = fields, headers = headers })
+  if self.password ~= nil and Select(headers, "Authorization") ~= "Basic " .. C4:Base64Encode(self.password) then
+    return 401
+  end
+  if self.refuseSubmit or path ~= "/adv-network.srv" then
+    return 500
+  end
+  for name, value in pairs(fields) do
+    self.form[name] = value
+  end
+  return 200
+end
+
 --- @param profile string
 --- @param options { names: boolean? }? With names, the module serves its customState page, so its
 --- points carry the names set on it.
@@ -73,6 +150,8 @@ function Module.new(profile, options)
     pages = {},
     requests = {},
     down = false,
+    form = M.setupForm(),
+    submits = {},
   }, Module)
   for tag, text in state:gmatch("<([%w]+)>([^<]*)</%1>") do
     table.insert(self.tags, tag)
@@ -193,6 +272,10 @@ function Module:answer(url, headers)
   if path == "/state.xml" then
     self:apply(order, query)
     return true, { code = 200, headers = {}, body = self:stateXml() }
+  end
+  if path == "/adv-network.json" and not self.noSetup then
+    local values = self:setupValues()
+    return true, { code = 200, headers = {}, body = self.setupAsText and JSON:encode(values) or values }
   end
   return true, { code = 200, headers = {}, body = self.pages[path] or M.WEB_PAGE }
 end
@@ -362,6 +445,12 @@ function M.load(props)
     Properties[name] = value
   end
   F.dofileBuild(M.DRIVER, "oss")
+  -- The setup form's submit, which the driver sends through urlDo
+  function urlDo(method, url, data, headers, callback)
+    local module = assert(M.current, "no fake module")
+    assert(method == "POST", "urlDo is for the setup form's submit")
+    callback(nil, module:submit(url, data, headers), {}, "")
+  end
   OnDriverInit()
   ShimLateInit()
 end
@@ -387,7 +476,7 @@ end
 --- A new item: no saved data, variables, connections or timers from an earlier test.
 function M.fresh()
   M.reload("restart")
-  for _, key in ipairs({ "Values", "ConnectionBindings" }) do
+  for _, key in ipairs({ "Values", "ConnectionBindings", "RemoteServicesTurnedOn" }) do
     C4:PersistDeleteValue(key)
   end
   M.told = {}

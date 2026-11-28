@@ -149,6 +149,12 @@
         <description>The port the module's Remote Services sends its changes to.</description>
       </property>
       <property>
+        <name>Push Address</name>
+        <type>STRING</type>
+        <default></default>
+        <description>The address the module reaches this controller at, when not the controller's own.</description>
+      </property>
+      <property>
         <name>Push Status</name>
         <type>STRING</type>
         <default>Off</default>

@@ -5,6 +5,11 @@ firmware do: a missing page is HTTP 200 with an HTML body, the original WebRelay
 state.xml with no HTTP headers at all, and noReply=1 suppresses the state reply on the older
 models. The control API lives under /_mock/, a path a module never serves, and plays the field:
 an input closing, a sensor reading, the link dropping.
+
+A 400 Series module also serves its Advanced Network setup page's values at adv-network.json and
+takes the page's submit at adv-network.srv, both behind the login. ControlByWeb does not publish
+these as an API; the mock models them as the X-410-E's firmware 3.06 serves them. A submit sets
+each field it sends, and Remote Services starts, moves or stops to match.
 """
 
 import asyncio
@@ -28,6 +33,25 @@ NOT_FOUND_HTML = (
 )
 REALM = "ControlByWeb"
 KEEP_ALIVE_S = 60
+
+# The Advanced Network setup fields a new module comes with, as adv-network.json marks them: "r" a
+# radio button, "s" a choice, "t" text. Remote Services is off and set for ControlByWeb's cloud.
+SETUP_FIELDS = {
+    "gen1_remoteServicesEnabled": ("r", "0"),
+    "gen1_rmtSrvVersion": ("s", "2"),
+    "gen1_rmtSrvUseClientCert": ("s", "1"),
+    "gen1_rmtSrvHostName": ("t", "devices.controlbyweb.cloud"),
+    "gen1_rmtSrvPort": ("t", "8000"),
+    "gen1_rmtSrvConnString": ("t", ""),
+    "gen1_rmtSrvInterval": ("t", "30"),
+    "gen1_snmpV3AgentAuthPass": ("t", "snmp-pass"),
+    "gen1_mtu": ("t", "1500"),
+}
+CHOICES = {
+    "gen1_remoteServicesEnabled": ("0", "1"),
+    "gen1_rmtSrvVersion": ("1", "2"),
+    "gen1_rmtSrvUseClientCert": ("0", "1"),
+}
 
 
 def response(status, body=b"", content_type="text/html", extra=None):
@@ -87,8 +111,18 @@ class Instance:
         self.tmp = None
         self.device = Device(profile, clock, on_change=self._changed)
         self.remote = None
+        self.setup = {name: value for name, (_, value) in SETUP_FIELDS.items()}
+        self.submits = []
         if self.options.get("remote"):
-            self.remote = RemoteServices(self, self.options["remote"])
+            cfg = self.options["remote"]
+            self.remote = RemoteServices(self, cfg)
+            self.setup.update(
+                gen1_remoteServicesEnabled="1",
+                gen1_rmtSrvVersion="1",
+                gen1_rmtSrvUseClientCert="0",
+                gen1_rmtSrvHostName=cfg["host"],
+                gen1_rmtSrvPort=str(cfg["port"]),
+            )
 
     # ---- lifecycle --------------------------------------------------------------------------
 
@@ -150,13 +184,14 @@ class Instance:
                 if len(parts) < 2:
                     writer.write(response(400))
                     break
+                body = b""
                 try:
                     length = int(headers.get("content-length") or 0)
                     if length > 0:
-                        await reader.readexactly(length)
+                        body = await reader.readexactly(length)
                 except (ValueError, asyncio.IncompleteReadError, ConnectionError):
                     break
-                reply, close = self.handle(parts[0], parts[1], headers)
+                reply, close = self.handle(parts[0], parts[1], headers, body)
                 writer.write(reply)
                 await writer.drain()
                 if close:
@@ -192,13 +227,24 @@ class Instance:
             return False
         return password == self.password
 
-    def handle(self, method, target, headers):
+    def unauthorized(self):
+        return response(401, b"401 Unauthorized", extra=[f'WWW-Authenticate: Basic realm="{REALM}"'])
+
+    def handle(self, method, target, headers, body=b""):
         """Return (bytes to send, close the connection after)."""
         url = urlsplit(target)
         path = unquote(url.path)
         params = parse_qsl(url.query, keep_blank_values=True)
         if path.startswith("/_mock"):
             return self.mock(path, params), False
+        if path in ("/adv-network.json", "/adv-network.srv") and self.device.api == API_400:
+            if not self.authorized(headers):
+                return self.unauthorized(), False
+            if path == "/adv-network.json" and method == "GET":
+                return response(200, json.dumps(self.setup_values()).encode(), "application/json"), False
+            if path == "/adv-network.srv" and method == "POST":
+                self.submit(dict(parse_qsl(body.decode("latin-1"), keep_blank_values=True)))
+                return response(200, b"", "text/html"), False
         if method != "GET":
             return response(200, NOT_FOUND_HTML.encode()), False
         d = self.device
@@ -216,14 +262,7 @@ class Instance:
         if stem not in pages or ext not in ("xml", "json") or (ext == "json" and d.api != API_400):
             return response(200, NOT_FOUND_HTML.encode()), False
         if not self.authorized(headers):
-            return (
-                response(
-                    401,
-                    b"401 Unauthorized",
-                    extra=[f'WWW-Authenticate: Basic realm="{REALM}"'],
-                ),
-                False,
-            )
+            return self.unauthorized(), False
         custom = pages[stem]
         commands = [(k, v) for k, v in params if k not in ("showUnits", "noReply")]
         if commands:
@@ -238,6 +277,45 @@ class Instance:
             # The original WebRelay's state.xml reply carries no HTTP headers.
             return render_xml(items, declaration=False).encode(), True
         return self.page(items, ext), False
+
+    # ---- setup pages ------------------------------------------------------------------------
+
+    def setup_values(self):
+        values = {}
+        for name, value in self.setup.items():
+            kind = SETUP_FIELDS[name][0]
+            if kind == "t":
+                values[f"t {name}"] = [value, "80"]
+                continue
+            mark = "checked" if kind == "r" else "selected"
+            for choice in CHOICES[name]:
+                values[f"{kind} {name} {choice}"] = [mark if choice == value else ""]
+        return values
+
+    def submit(self, fields):
+        self.submits.append(fields)
+        for name, value in fields.items():
+            if name in self.setup:
+                self.setup[name] = value
+        asyncio.get_running_loop().create_task(self.apply_setup())
+
+    async def apply_setup(self):
+        """Start, move or stop Remote Services as the setup now says."""
+        if self.remote:
+            await self.remote.stop()
+            self.remote = None
+        s = self.setup
+        if s["gen1_remoteServicesEnabled"] != "1" or s["gen1_rmtSrvVersion"] != "1":
+            return
+        cfg = {
+            "host": s["gen1_rmtSrvHostName"],
+            "port": int(s["gen1_rmtSrvPort"]),
+            "connection_string": s["gen1_rmtSrvConnString"],
+            "interval_min": float(s["gen1_rmtSrvInterval"]),
+        }
+        cfg.update(self.options.get("remote_overrides") or {})
+        self.remote = RemoteServices(self, cfg)
+        self.remote.start()
 
     def page(self, items, ext):
         if ext == "json":
@@ -259,6 +337,7 @@ class Instance:
                         "/_mock/down": "hold module requests unanswered (a module off the network)",
                         "/_mock/up": "answer again",
                         "/_mock/remote": "the Remote Services link: connects, ACKs, sends",
+                        "/_mock/setup": "the Advanced Network setup fields and the submits taken",
                     }
                 }
             elif action == "state":
@@ -277,6 +356,8 @@ class Instance:
                 body = {"down": False}
             elif action == "remote":
                 body = self.remote.status() if self.remote else {"enabled": False}
+            elif action == "setup":
+                body = {"fields": self.setup, "submits": len(self.submits)}
             else:
                 return response(
                     200, json.dumps({"error": "no such action"}).encode(), "application/json"
