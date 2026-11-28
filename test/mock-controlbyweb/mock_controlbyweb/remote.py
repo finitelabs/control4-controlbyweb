@@ -143,4 +143,11 @@ class RemoteServices:
             if stripped is not buffer and len(stripped) != len(buffer):
                 buffer = stripped
                 continue
-            return buffer
+            if buffer.startswith(b"GET "):
+                return buffer
+            # Skip anything else the server sent until an ACK or a request starts.
+            starts = [i for i in (buffer.find(b"ACK"), buffer.find(b"GET ")) if i > 0]
+            if starts:
+                buffer = buffer[min(starts) :]
+                continue
+            return buffer[-3:]

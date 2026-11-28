@@ -7,8 +7,9 @@ from conftest import xml_values
 class Server:
     """A Remote Services server: records what arrives, answers ACK when told to."""
 
-    def __init__(self, ack=True):
+    def __init__(self, ack=True, reply=b"ACK"):
         self.ack = ack
+        self.reply = reply
         self.data = b""
         self.connections = 0
         self.writer = None
@@ -27,7 +28,7 @@ class Server:
                 break
             self.data += chunk
             if self.ack and chunk.rstrip().endswith(b"</datavalues>"):
-                writer.write(b"ACK")
+                writer.write(self.reply)
             self.got.set()
 
     async def wait(self, needle, timeout=3.0):
@@ -92,6 +93,19 @@ async def test_closes_without_ack_and_reconnects(mock):
         await asyncio.sleep(0.9)
         assert s.connections >= 2
         assert inst.remote.status()["acks"] == 0
+    finally:
+        await s.stop()
+
+
+async def test_stray_bytes_before_ack_are_skipped(mock):
+    s = Server(reply=b"hello\r\nACK")
+    await s.start()
+    try:
+        inst = await mock("x410-e", remote=remote(s, interval_s=0.3, ack_timeout_s=0.5))
+        await asyncio.sleep(1.2)
+        status = inst.remote.status()
+        assert status["acks"] >= 2
+        assert s.connections == 1
     finally:
         await s.stop()
 
