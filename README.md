@@ -123,6 +123,9 @@ Displays the state of the connection:
 - `Connecting`: the driver is reaching the module.
 - `Module not responding`: the module does not answer at the IP Address.
 - `Wrong username or password`: the module refused the Username and Password.
+- `The module reports no relays, inputs or sensors`: the module answers, but
+  with nothing the driver shows. The driver keeps its connections and variables
+  until the module reports them again.
 - `Set the IP Address to the module's address`: no address is set.
 
 ##### Driver Version (read-only)
@@ -221,6 +224,10 @@ point's number on the module.
 
 A relay pulsed with a time stays on for that time. Without one, it stays on for
 the module's own pulse time, and a digital I/O stays on for one second.
+
+A sensor that reads no temperature, with nothing plugged into its port or a
+sensor of another kind, keeps the last temperature it read on its connection and
+its `Sensor N Temp` variable.
 
 # <span style="color:#004e7c">Support</span>
 
