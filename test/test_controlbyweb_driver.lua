@@ -821,6 +821,39 @@ do
   )
 end
 
+T.section("A new IP Address that does not answer, then the working one again")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(IP)
+  local ids = { CBW.bindingId("Input 1"), CBW.bindingId("Relay 1"), CBW.bindingId("Temperature 1") }
+  CBW.clock.run(10000)
+  CBW.told = {}
+  module.down = true
+  UpdateProperty("IP Address", "192.0.2.1", true)
+  CBW.clock.run(15000)
+  T.eq("the sensor is told its reading is unavailable", CBW.commandsTold(ids[3]), { "VALUE_UNAVAILABLE" })
+  T.eq("an input and a relay are told nothing", { CBW.commandsTold(ids[1]), CBW.commandsTold(ids[2]) }, { {}, {} })
+  CBW.told = {}
+  module.down = false
+  UpdateProperty("IP Address", "192.0.2.10", true)
+  T.eq("once it answers, each is told its state once", {
+    CBW.commandsTold(ids[1]),
+    CBW.commandsTold(ids[2]),
+    CBW.commandsTold(ids[3]),
+  }, { { "OPENED" }, { "OPENED" }, { "VALUE_INITIALIZE", "VALUE_CHANGED" } })
+  CBW.told = {}
+  CBW.clock.run(20000)
+  T.eq("and then nothing while nothing changes", {
+    CBW.commandsTold(ids[1]),
+    CBW.commandsTold(ids[2]),
+    CBW.commandsTold(ids[3]),
+  }, { {}, {}, {} })
+  module.values.digitalInput1 = "1"
+  CBW.clock.run(5000)
+  T.eq("and a change when one does", CBW.commandsTold(ids[1]), { "CLOSED" })
+end
+
 T.section("An error showing the module's state")
 do
   CBW.fresh()

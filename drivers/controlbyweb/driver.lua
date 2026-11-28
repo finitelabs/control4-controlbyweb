@@ -538,14 +538,10 @@ end
 local function onFailure(failure)
   if not gFailing then
     log:warn("The module did not answer: %s", failure.error)
-    -- A sensor's reading is no longer current; the next state initializes it again
-    for key, point in pairs(gPoints) do
-      local binding = bindings:getDynamicBinding(BINDING_NS, key)
-      if
-        gNotified[key]
-        and binding ~= nil
-        and (point.class == "TEMPERATURE_VALUE" or point.class == "HUMIDITY_VALUE")
-      then
+    -- A sensor's reading is no longer current, even one not yet told since a Connect; the next
+    -- state initializes it again
+    for key, binding in pairs(bindings:getDynamicBindings(BINDING_NS)) do
+      if binding.class == "TEMPERATURE_VALUE" or binding.class == "HUMIDITY_VALUE" then
         SendToProxy(binding.bindingId, "VALUE_UNAVAILABLE", { STATUS = "offline" }, "NOTIFY")
         gNotified[key] = nil
       end
