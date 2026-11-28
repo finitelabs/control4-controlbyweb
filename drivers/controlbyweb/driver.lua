@@ -209,26 +209,39 @@ local function canSend(name, what)
   return true
 end
 
---- Keeps when a digital I/O's pulse ends, or forgets it with nil.
+--- @class ControlByWebPulse
+--- @field endsAt number When the pulse ends, in C4:GetTime milliseconds.
+--- @field ms number How long it was sent to last.
+
+--- The digital I/O pulses still to be turned off, by key.
+--- @return table<string, ControlByWebPulse>
+local function savedPulses()
+  return persist:get(PULSES_PERSIST_KEY, {})
+end
+
+--- Keeps a digital I/O's pulse, or forgets it with nil.
 --- @param key string
---- @param endsAt number? In C4:GetTime milliseconds.
-local function setPulseEnd(key, endsAt)
-  local pulses = persist:get(PULSES_PERSIST_KEY, {})
-  if pulses[key] == endsAt then
+--- @param pulse ControlByWebPulse?
+local function savePulse(key, pulse)
+  local pulses = savedPulses()
+  if pulses[key] == nil and pulse == nil then
     return
   end
-  pulses[key] = endsAt
+  pulses[key] = pulse
   persist:set(PULSES_PERSIST_KEY, next(pulses) ~= nil and pulses or nil)
 end
 
---- Turns a digital I/O off, forgetting its pulse once the module answers. A failed off is kept,
---- so the next connect sends it again.
+--- Turns a digital I/O off, forgetting its pulse once the module answers, unless a later
+--- Trigger saved another. A failed off is kept, so the next connect sends it again.
 --- @param kind ControlByWebPointKind
 --- @param index string
-local function pulseOff(kind, index)
+--- @param pulse ControlByWebPulse The pulse this off ends.
+local function pulseOff(kind, index, pulse)
   local key = kind .. index
   api:set(kind, index, false):next(function()
-    setPulseEnd(key, nil)
+    if Select(savedPulses(), key, "endsAt") == pulse.endsAt then
+      savePulse(key, nil)
+    end
   end, function(failure)
     if not failure.stale then
       log:warn("%s: turning it off after Trigger failed: %s", Select(gPoints, key, "connection") or key, failure.error)
@@ -236,18 +249,25 @@ local function pulseOff(kind, index)
   end)
 end
 
---- Turns a digital I/O off when its pulse ends, or now if it has.
+--- Turns a digital I/O off when its pulse ends, or now if it has. A clock that moved since the
+--- pulse was sent never makes it last longer than it was sent for: one now before the pulse
+--- could have started turns it off at once.
 --- @param kind ControlByWebPointKind
 --- @param index string
---- @param endsAt number In C4:GetTime milliseconds.
-local function armPulseOff(kind, index, endsAt)
-  local left = endsAt - C4:GetTime()
+--- @param pulse ControlByWebPulse
+local function armPulseOff(kind, index, pulse)
+  local now = C4:GetTime()
+  local left = pulse.endsAt - now
+  if now < pulse.endsAt - pulse.ms then
+    left = 0
+  end
+  left = math.min(left, pulse.ms, MAX_PULSE_MS)
   if left < 1 then
-    pulseOff(kind, index)
+    pulseOff(kind, index, pulse)
     return
   end
   SetTimer("Pulse " .. kind .. index, left, function()
-    pulseOff(kind, index)
+    pulseOff(kind, index, pulse)
   end)
 end
 
@@ -320,15 +340,15 @@ local function relayCommand(kind, index, strCommand, tParams)
   end)
   if pulseMs == nil then
     CancelTimer("Pulse " .. key)
-    setPulseEnd(key, nil)
+    savePulse(key, nil)
   elseif isRelay then
     SetTimer("Pulse " .. key, pulseMs + PULSE_SETTLE_MS, function()
       api:poll()
     end)
   else
-    local endsAt = C4:GetTime() + pulseMs
-    setPulseEnd(key, endsAt)
-    armPulseOff(kind, index, endsAt)
+    local pulse = { endsAt = C4:GetTime() + pulseMs, ms = pulseMs }
+    savePulse(key, pulse)
+    armPulseOff(kind, index, pulse)
   end
 end
 
@@ -471,6 +491,18 @@ local function onState(state)
       end
     end
     gPoints = shown
+    local reported = {}
+    for _, point in ipairs(state.points) do
+      if point.key ~= nil then
+        reported[point.key] = true
+      end
+    end
+    for key in pairs(savedPulses()) do
+      if not reported[key] then
+        CancelTimer("Pulse " .. key)
+        savePulse(key, nil)
+      end
+    end
     for key in pairs(gKeptBound) do
       if abandoned[key] == nil then
         gKeptBound[key] = nil
@@ -527,7 +559,12 @@ local function onFailure(failure)
   if failure.unauthorized or failure.secure then
     -- Polling again would only be refused again
     gRetrying = true
-    SetTimer(POLL_TIMER, FATAL_RETRY_MS, poll)
+    SetTimer(POLL_TIMER, FATAL_RETRY_MS, function()
+      -- The retry is a normal poll; only another refusal waits again
+      gRetrying = false
+      startPolling(gPollMs)
+      poll()
+    end)
     local reason = failure.unauthorized and "Wrong username or password" or "No secure connection to the module"
     setStatus(string.format("%s (retry in %d min)", reason, FATAL_RETRY_MS / ONE_MINUTE))
   elseif failure.empty then
@@ -579,10 +616,14 @@ local function connect()
     return
   end
   setStatus("Connecting")
-  for key, endsAt in pairs(persist:get(PULSES_PERSIST_KEY, {})) do
+  for key, pulse in pairs(savedPulses()) do
     local kind, index = key:match("^(%a+)(%d+)$")
-    if kind ~= nil and type(endsAt) == "number" then
-      armPulseOff(kind, index, endsAt)
+    local valid = kind ~= nil and type(Select(pulse, "endsAt")) == "number" and type(Select(pulse, "ms")) == "number"
+    if not valid or C4:GetTime() - pulse.endsAt > ONE_DAY then
+      -- Too old to be this module's pulse still
+      savePulse(key, nil)
+    else
+      armPulseOff(kind, index, pulse)
     end
   end
   startPolling(DEFAULT_POLL_MS)
@@ -959,6 +1000,10 @@ end
 
 function OPC.IP_Address(propertyValue)
   log:trace("OPC.IP_Address(%s)", propertyValue)
+  if gInitialized then
+    -- Another module's outputs are not this driver's to turn off
+    persist:set(PULSES_PERSIST_KEY, nil)
+  end
   connect()
 end
 
