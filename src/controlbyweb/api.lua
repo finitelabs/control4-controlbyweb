@@ -24,7 +24,7 @@ require("lib.utils")
 --- @class ControlByWebApi
 --- @field _host string? The module's address.
 --- @field _authorization string? The Authorization header, when a username or password is set.
---- @field _handlers ControlByWebHandlers
+--- @field _handlers ControlByWebHandlers?
 --- @field _generation integer Counts configures, so an answer for an earlier one is dropped.
 --- @field _polling boolean Whether a poll waits for its answer.
 --- @field _sent integer Counts state reads and commands sent.
@@ -39,10 +39,15 @@ local TIMEOUT = 5
 --- The state page with each reading's unit, as the 400 Series and numbered models both serve it.
 local STATE_PATH = "/state.xml?showUnits=1"
 
---- @param handlers ControlByWebHandlers
 --- @return ControlByWebApi api
-function Api:new(handlers)
-  return setmetatable({ _handlers = handlers, _generation = 0, _polling = false, _sent = 0, _shown = 0 }, self)
+function Api:new()
+  return setmetatable({ _generation = 0, _polling = false, _sent = 0, _shown = 0 }, self)
+end
+
+--- Sets what receives the states the module answers with and the requests it does not answer.
+--- @param handlers ControlByWebHandlers
+function Api:setHandlers(handlers)
+  self._handlers = handlers
 end
 
 --- Sets the module's address and login, and drops every answer still to come. A blank address
@@ -124,7 +129,9 @@ function Api:_state(query)
       if sent > self._shown then
         self._shown = sent
         self._dialect = state.dialect
-        self._handlers.onState(state)
+        if self._handlers ~= nil then
+          self._handlers.onState(state)
+        end
       end
       return state
     end)
@@ -132,7 +139,7 @@ function Api:_state(query)
       if type(failure) ~= "table" then
         failure = { error = tostring(failure) }
       end
-      if not failure.stale then
+      if not failure.stale and self._handlers ~= nil then
         self._handlers.onFailure(failure)
       end
       return reject(failure)

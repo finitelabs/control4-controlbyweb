@@ -90,9 +90,8 @@ local gNotTemperature = {}
 --- Whether the last request failed, so a run of failures logs once.
 local gFailing = false
 
---- The module's HTTP interface, made once the state handlers below exist.
---- @type ControlByWebApi
-local api
+--- The module's HTTP interface. It is given its state handlers once they are defined, below.
+local api = Api:new()
 
 --#ifndef DRIVERCENTRAL
 --- Every ControlByWeb item on this controller, by device id. The lowest runs updates.
@@ -319,7 +318,7 @@ local function onFailure(failure)
   end
 end
 
-api = Api:new({ onState = onState, onFailure = onFailure })
+api:setHandlers({ onState = onState, onFailure = onFailure })
 
 --- Shows the module's model, serial number and firmware.
 --- @param info table<string, any>
