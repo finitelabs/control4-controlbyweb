@@ -160,9 +160,8 @@ The module's address on the network.
 
 When On, the driver reaches the module over a secure connection, so its login
 and readings are encrypted on the network. Default is `Off`. The module must
-have HTTPS turned on in its own settings. The driver does not check the
-module's certificate, since a module's certificate is not issued by a public
-authority.
+have HTTPS turned on in its own settings. The driver does not check the module's
+certificate, since a module's certificate is not issued by a public authority.
 
 ##### Username
 
