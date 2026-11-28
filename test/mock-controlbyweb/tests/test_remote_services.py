@@ -1,7 +1,7 @@
 import asyncio
 
 import pytest
-from conftest import xml_values
+from conftest import get, xml_values
 
 
 class Server:
@@ -131,3 +131,24 @@ async def test_retries_when_the_server_is_away(mock):
     await asyncio.sleep(0.3)
     assert inst.remote.status()["connected"] is False
     assert inst.remote.status()["connects"] == 0
+
+
+async def test_down_takes_the_link_down_and_up_reconnects(mock, server):
+    inst = await mock("x410-e", remote=remote(server, interval_s=60))
+    await server.wait(b"</datavalues>")
+    assert server.connections == 1
+    await get(inst, "/_mock/down")
+    await asyncio.sleep(0.3)
+    assert not inst.remote.status()["connected"]
+    sent = len(server.data)
+    inst.device.force("digitalInput1", "1")
+    await asyncio.sleep(0.3)
+    assert len(server.data) == sent and server.connections == 1
+    await get(inst, "/_mock/up")
+    await asyncio.wait_for(_until(lambda: server.connections == 2), 2.0)
+    assert inst.remote.status()["connected"]
+
+
+async def _until(cond):
+    while not cond():
+        await asyncio.sleep(0.02)

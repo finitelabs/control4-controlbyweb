@@ -5,7 +5,8 @@ connection string followed by its state.xml, and closes the link when the server
 "ACK" within 10 seconds. With "on_change" set (a "send device state" task on an I/O change), a
 state change sends state.xml on the open link. The server may send HTTP GET requests on the same
 link; each gets the answer the web server would give. A failed or closed link is retried at the
-next interval.
+next interval. While the mock is taken down (/_mock/down) the link is closed and nothing is sent or
+answered; it reconnects as soon as the mock is up again.
 """
 
 import asyncio
@@ -66,7 +67,7 @@ class RemoteServices:
         return render_xml(d.state_items(), declaration=d.api == "400")
 
     def send_state(self):
-        if self.writer:
+        if self.writer and not self.instance.down:
             self.writer.write(self.state_xml().encode())
             self.sent_states += 1
 
@@ -79,14 +80,19 @@ class RemoteServices:
         self.send_state()
         self.ack_deadline = asyncio.get_running_loop().time() + self.ack_timeout
 
+    async def wait_up(self):
+        while self.instance.down:
+            await asyncio.sleep(0.05)
+
     async def run(self):
         while True:
+            await self.wait_up()
             try:
                 reader, self.writer = await asyncio.open_connection(self.host, self.port)
             except OSError as e:
                 log.debug("remote services connect failed: %s", e)
                 self.writer = None
-                await asyncio.sleep(self.interval)
+                await self.sleep_interval()
                 continue
             self.connects += 1
             try:
@@ -95,7 +101,14 @@ class RemoteServices:
                 pass
             finally:
                 self.close()
-            await asyncio.sleep(self.interval)
+            if self.instance.down:
+                continue  # reconnect as soon as the module is back up
+            await self.sleep_interval()
+
+    async def sleep_interval(self):
+        end = asyncio.get_running_loop().time() + self.interval
+        while not self.instance.down and asyncio.get_running_loop().time() < end:
+            await asyncio.sleep(min(0.05, end - asyncio.get_running_loop().time()))
 
     async def session(self, reader):
         loop = asyncio.get_running_loop()
@@ -103,7 +116,11 @@ class RemoteServices:
         next_send = loop.time() + self.interval
         buffer = b""
         while True:
-            timeout = min(next_send, self.ack_deadline or next_send) - loop.time()
+            if self.instance.down:
+                return
+            timeout = (
+                min(next_send, self.ack_deadline or next_send, loop.time() + 0.1) - loop.time()
+            )
             try:
                 chunk = await asyncio.wait_for(reader.read(1024), max(0.01, timeout))
             except asyncio.TimeoutError:

@@ -269,6 +269,8 @@ class Instance:
                 body = d.snapshot()
             elif action == "down":
                 self.down = True
+                if self.remote:
+                    self.remote.close()
                 body = {"down": True}
             elif action == "up":
                 self.down = False
