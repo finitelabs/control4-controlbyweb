@@ -237,9 +237,10 @@ A relay pulsed with a time stays on for that time. Without one, it stays on for
 the module's own pulse time, and a digital I/O stays on for one second.
 
 A humidity sensor shows its reading on its `Humidity N` connection and variable,
-and gets no `Temperature N` connection. A temperature sensor with nothing
-plugged into its port keeps the last temperature it read on its connection and
-its `Sensor N Temp` variable, and a humidity sensor keeps its last humidity.
+and gets no `Temperature N` connection. A sensor gets its connection at its
+first reading. A temperature sensor with nothing plugged into its port keeps the
+last temperature it read on its connection and its `Sensor N Temp` variable, and
+a humidity sensor keeps its last humidity.
 
 # <span style="color:#004e7c">Support</span>
 

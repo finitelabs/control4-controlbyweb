@@ -392,11 +392,10 @@ do
   for _, binding in pairs(ShimDynamicBindings()) do
     names[binding.name] = binding.class
   end
-  T.eq("a humidity connection, and no temperature one for it", names, {
+  T.eq("a humidity connection, no temperature one for it, and none for an empty port", names, {
     ["Temperature 1"] = "TEMPERATURE_VALUE",
     ["Humidity 2"] = "HUMIDITY_VALUE",
     ["Temperature 3"] = "TEMPERATURE_VALUE",
-    ["Temperature 4"] = "TEMPERATURE_VALUE",
   })
   local humidity = CBW.bindingId("Humidity 2")
   T.eq(
@@ -481,6 +480,31 @@ do
   local input = CBW.bindingId("Input 4")
   OnBindingChanged(input, "CONTACT_SENSOR", true, 300, 1)
   T.eq("is told the point's state", CBW.commandsTold(input), { "CLOSED", "CLOSED" })
+end
+
+T.section("A humidity sensor that reads nothing at first")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x405")
+  module.values.oneWireSensor2 = "x.x"
+  CBW.load(IP)
+  T.eq("gets no temperature connection", CBW.bindingId("Temperature 2"), nil)
+  module.values.oneWireSensor2 = "41.5 %"
+  CBW.clock.run(3000)
+  T.truthy("gets its humidity connection", CBW.bindingId("Humidity 2"))
+  T.eq("and still no temperature one", CBW.bindingId("Temperature 2"), nil)
+end
+
+T.section("A humidity probe swapped for a temperature probe")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x405")
+  CBW.load(IP)
+  T.truthy("has a humidity connection", CBW.bindingId("Humidity 2"))
+  module.values.oneWireSensor2 = "70.1 F"
+  CBW.clock.run(3000)
+  T.eq("loses it once the port reads a temperature", CBW.bindingId("Humidity 2"), nil)
+  T.truthy("and gets a temperature connection", CBW.bindingId("Temperature 2"))
 end
 
 T.finish()

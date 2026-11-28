@@ -264,16 +264,11 @@ local function onState(state)
     for _, point in ipairs(state.points) do
       local binding
       local existed = point.key ~= nil and bindings:getDynamicBinding(BINDING_NS, point.key) ~= nil
-      -- A humidity sensor, or one with a Humidity connection reading nothing, keeps a Temperature
-      -- connection only if a project already has one.
-      local humiditySensor = point.humidity ~= nil
-        or (
-          point.humidityKey ~= nil
-          and point.number == nil
-          and bindings:getDynamicBinding(BINDING_NS, point.humidityKey) ~= nil
-        )
-      if point.humidityKey ~= nil then
-        -- Kept while its sensor is reported, so a reading it misses does not remove it
+      -- A humidity sensor, or one that has read nothing yet, keeps a Temperature connection only
+      -- if a project already has one, so a humidity sensor's first missed reading adds none.
+      local humiditySensor = point.humidity ~= nil or (point.humidityKey ~= nil and point.number == nil)
+      if point.humidityKey ~= nil and temperatureScale(point) == nil then
+        -- Kept while its sensor reads no temperature, so a reading it misses does not remove it
         abandoned[point.humidityKey] = nil
       end
       if point.key ~= nil and (existed or not humiditySensor) then
