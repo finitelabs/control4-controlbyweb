@@ -195,4 +195,23 @@ do
   T.eq("nor does nothing saved", earlier.values(nil), nil)
 end
 
+T.section("An earlier reading saved from an empty element")
+do
+  -- The earlier driver saved what the page parsed to, and an empty element parses as a table
+  local migrated = earlier.values({
+    ["Register 1"] = {},
+    ["Relay 1 State"] = "1",
+  })
+  T.eq("is converted as empty text", migrated and migrated["Register 1"], {
+    index = 1,
+    varType = "STRING",
+    value = "",
+  })
+  T.eq("beside the others", migrated and migrated["Relay 1 State"].index, 2)
+  T.eq("an entry alone like it is converted too", earlier.values({ ["Register 1"] = {} }), {
+    ["Register 1"] = { index = 1, varType = "STRING", value = "" },
+  })
+  T.eq("a record keeps its place", earlier.values({ A = { index = 4 }, ["Counter 1"] = "3" })["Counter 1"].index, 5)
+end
+
 T.finish()

@@ -426,14 +426,14 @@ function OnDriverInit()
     log:info("Converting the earlier ControlByWeb driver's saved readings")
     persist:set(VALUES_PERSIST_KEY, converted)
   end
-  -- Early, so programming on the variables and the devices bound to the connections work
-  -- before the first poll
-  values:setWriteBehind(VALUES_WRITE_BEHIND_MS)
-  values:restoreValues()
+  -- Early, so the devices bound to the connections and programming on the variables work before
+  -- the first poll. Connections first, so a failure restoring the values leaves them their handlers.
   bindings:restoreBindings()
   for key, binding in pairs(bindings:getDynamicBindings(BINDING_NS)) do
     registerBinding(key, binding)
   end
+  values:setWriteBehind(VALUES_WRITE_BEHIND_MS)
+  values:restoreValues()
 end
 
 function OnDriverLateInit()

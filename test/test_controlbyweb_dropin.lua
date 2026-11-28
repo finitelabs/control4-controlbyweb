@@ -219,4 +219,47 @@ do
   ShimVariableRename(true)
 end
 
+T.section("An earlier reading saved from an empty element")
+do
+  installEarlierDriver()
+  local saved = {}
+  for _, entry in ipairs(SAVED_VALUES) do
+    saved[entry[1]] = entry[2]
+  end
+  saved["Register 1"] = {}
+  CBW.saveAsEarlierDriver("Values", saved)
+  local module = CBW.Module.new("x410-e")
+  module.down = true
+  CBW.reload("update")
+  local ok, err = pcall(CBW.load, PROPS)
+  T.truthy("the driver loads", ok, err)
+  T.eq("its variables keep their values", Variables["Relay 1 State"], "1")
+  module.requests = {}
+  ReceivedFromProxy(SAVED_BINDINGS.relay1[3], "OFF", {})
+  T.eq("relay 1 takes a command", module:commands(), { "relay1State=0" })
+end
+
+T.section("Values that fail to restore")
+do
+  installEarlierDriver()
+  local module = CBW.Module.new("x410-e")
+  module.down = true
+  CBW.reload("update")
+  local source = debug.getinfo(1, "S").source:match("^@(.*)/") or "."
+  package.preload["lib.values"] = function()
+    local values = dofile(source .. "/../src/lib/values.lua")
+    function values:restoreValues()
+      error("a record that does not restore")
+    end
+    return values
+  end
+  T.falsy("the init fails", pcall(CBW.load, PROPS))
+  -- Director runs the late init after a failed init
+  pcall(ShimLateInit)
+  package.preload["lib.values"] = nil
+  module.requests = {}
+  ReceivedFromProxy(SAVED_BINDINGS.relay1[3], "OFF", {})
+  T.eq("relay 1 still takes a command", module:commands(), { "relay1State=0" })
+end
+
 T.finish()

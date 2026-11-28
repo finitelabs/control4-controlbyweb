@@ -24,8 +24,8 @@ local M = {}
 
 --- The earlier driver kept each variable's last value as text by name; lib.values keeps a record
 --- per name with the variable's type. Each such value becomes a record: the module's own variables
---- first, then the rest by name, the order a restart adds them in. A name this driver does not use
---- is dropped.
+--- first, then the rest by name, the order a restart adds them in. Only a table with an index is a
+--- record already. A name this driver does not use is dropped.
 --- @param saved any What lib.values' key holds.
 --- @return table<string, Value>? values The records, or nil when there is nothing to convert.
 function M.values(saved)
@@ -34,8 +34,8 @@ function M.values(saved)
   end
   local legacy, index = {}, 0
   for name, entry in pairs(saved) do
-    if type(entry) == "table" then
-      index = math.max(index, tonumber(entry.index) or 0)
+    if type(entry) == "table" and type(entry.index) == "number" then
+      index = math.max(index, entry.index)
     else
       table.insert(legacy, name)
     end
@@ -60,7 +60,9 @@ function M.values(saved)
       saved[name] = nil
     else
       index = index + 1
-      saved[name] = { index = index, varType = varType, value = typed(saved[name], varType) }
+      -- The earlier driver saved an empty element as the table it parses to
+      local text = type(saved[name]) == "table" and "" or saved[name]
+      saved[name] = { index = index, varType = varType, value = typed(text, varType) }
     end
   end
   return saved
