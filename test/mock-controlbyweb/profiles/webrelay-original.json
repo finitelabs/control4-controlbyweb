@@ -1,0 +1,12 @@
+{
+  "model": "WebRelay",
+  "api": "original",
+  "firmware": "",
+  "pulse_duration": 1.5,
+  "io": [
+    ["relaystate", "0"],
+    ["inputstate", "0"],
+    ["rebootstate", "0"],
+    ["totalreboots", "0"]
+  ]
+}

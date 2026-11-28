@@ -1,0 +1,25 @@
+{
+  "model": "X-418",
+  "api": "400",
+  "firmware": "3.13.8.0",
+  "serial": "00:0C:C8:A1:00:05",
+  "min_rec_refresh": 3,
+  "pulse_duration": 1.0,
+  "io": [
+    ["analogInput1", "0.00"],
+    ["analogInput2", "1.25"],
+    ["analogInput3", "2.50"],
+    ["analogInput4", "3.75"],
+    ["analogInput5", "5.00"],
+    ["analogInput6", "6.25"],
+    ["analogInput7", "7.50"],
+    ["analogInput8", "10.00"],
+    ["vin", "24.1"],
+    ["utcTime", null],
+    ["timezoneOffset", "-25200"]
+  ],
+  "names": {},
+  "units": {
+    "vin": "V"
+  }
+}

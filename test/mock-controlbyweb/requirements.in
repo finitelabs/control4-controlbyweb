@@ -1,0 +1,5 @@
+# The mock ControlByWeb modules' Python dependencies (the mock itself is stdlib only). Compile with:
+#   pip-compile --no-strip-extras requirements.in   (UPGRADE=1 make mock-controlbyweb-deps upgrades)
+pytest
+pytest-asyncio
+black

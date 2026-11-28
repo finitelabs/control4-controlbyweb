@@ -1,0 +1,19 @@
+{
+  "model": "WebRelay",
+  "api": "400",
+  "firmware": "3.13.8.0",
+  "serial": "00:0C:C8:A1:00:08",
+  "min_rec_refresh": 3,
+  "pulse_duration": 1.0,
+  "io": [
+    ["digitalInput1", "0"],
+    ["relay1", "0"],
+    ["vin", "24.1"],
+    ["utcTime", null],
+    ["timezoneOffset", "-25200"]
+  ],
+  "names": {},
+  "units": {
+    "vin": "V"
+  }
+}

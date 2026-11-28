@@ -1,0 +1,42 @@
+from conftest import get, xml_values
+
+
+async def test_password_guards_state_pages(mock):
+    inst = await mock("x410-e", password="webrelay")
+    r = await get(inst, "/state.xml")
+    assert r.status == 401
+    assert r.headers["www-authenticate"].startswith("Basic ")
+    assert (await get(inst, "/state.xml", password="wrong")).status == 401
+    assert (await get(inst, "/state.xml?relay1=1", password="wrong")).status == 401
+    assert inst.device.values["relay1"] == "0"
+    ok = await get(inst, "/state.xml?relay1=1", password="webrelay")
+    assert ok.status == 200 and xml_values(ok.text)["relay1"] == "1"
+    assert (await get(inst, "/customState.json", password="webrelay")).status == 200
+
+
+async def test_no_password_means_open(mock):
+    inst = await mock("x410-e")
+    assert (await get(inst, "/state.xml")).status == 200
+
+
+async def test_https_serves_the_same_module(mock):
+    inst = await mock("x410-e", https_port=0)
+    await get(inst, "/state.xml?relay2=1")
+    r = await get(inst, "/state.json", https=True)
+    assert r.status == 200 and r.json()["relay2"] == "1"
+
+
+async def test_control_api_sets_readings_and_drops_the_link(mock):
+    inst = await mock("x405")
+    r = await get(inst, "/_mock/set?oneWireSensor2=55.0&atticTemp=1")
+    assert "error" in r.json()
+    await get(inst, "/_mock/set?oneWireSensor2=55.0")
+    assert xml_values((await get(inst, "/state.xml")).text)["oneWireSensor2"] == "55.0"
+    await get(inst, "/_mock/set?serverRoomHumidity=60.0")
+    assert inst.device.values["oneWireSensor2"] == "60.0"
+    await get(inst, "/_mock/down")
+    assert (await get(inst, "/state.xml")).raw == b""
+    await get(inst, "/_mock/up")
+    assert (await get(inst, "/state.xml")).status == 200
+    assert "actions" in (await get(inst, "/_mock")).json()
+    assert (await get(inst, "/_mock/state")).json()["model"] == "X-405"
