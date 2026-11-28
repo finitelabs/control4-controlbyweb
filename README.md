@@ -71,7 +71,7 @@ them, and its settings all carry over.
 
 # <span style="color:#004e7c">Compatibility</span>
 
-The driver is tested with these models:
+The driver works with these models:
 
 | Model               | Type                             |
 | ------------------- | -------------------------------- |
