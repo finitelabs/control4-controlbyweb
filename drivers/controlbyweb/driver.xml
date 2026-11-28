@@ -176,7 +176,7 @@
       <!-- #endif -->
     </actions>
     <!-- Each list holds the points the module last reported (GCPL.<command>); a Seconds left
-         blank pulses for the module's own pulse time. -->
+         blank pulses a relay for the module's own pulse time and a digital I/O for one second. -->
     <commands>
       <command>
         <name>Set Relay</name>
