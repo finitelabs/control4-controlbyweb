@@ -368,7 +368,10 @@ module after the driver's name when it has one.
 | `Set Counter`        | Sets a counter to a number                                             |
 | `Set Analog Output`  | Sets an analog output to a number, in the unit the output is set up in |
 
-A pulse with no seconds given lasts the module's own pulse time.
+A relay pulsed with no seconds stays on for the module's own pulse time, and a
+digital I/O for one second. Seconds that are not a positive number are ignored,
+with a warning in the log, and a pulse lasts at most a day. A command sent
+before the driver first reads the module runs once it does.
 
 ## Connections
 

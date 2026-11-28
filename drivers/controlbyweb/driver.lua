@@ -57,6 +57,12 @@ local DEFAULT_PULSE_MS = ONE_SECOND
 --- How long after a pulse ends the state is read again, so the connection shows it off.
 local PULSE_SETTLE_MS = 250
 
+--- The longest pulse sent. A longer one would make no timer, leaving a digital I/O on.
+local MAX_PULSE_MS = ONE_DAY
+
+--- How many programming commands wait for the module's first state; older ones are dropped.
+local MAX_QUEUED = 20
+
 --- Variable values reach storage at most this often; a new variable is written at once.
 local VALUES_WRITE_BEHIND_MS = ONE_MINUTE
 
@@ -82,6 +88,14 @@ local gPoints = {}
 --- Every point in the module's last state, in tag order, for the programming commands' lists.
 --- @type ControlByWebPoint[]
 local gState = {}
+
+--- Programming commands that came before the module's first state, oldest first.
+--- @type fun()[]
+local gQueued = {}
+
+--- When each relay's pulse sent but not yet shown ends, in C4:GetTime milliseconds, by key.
+--- @type table<string, number>
+local gPulsing = {}
 
 --- The names set on the module, by state tag, which a new point's connection takes.
 --- @type table<string, string>
@@ -198,7 +212,12 @@ local function relayCommand(kind, index, strCommand, tParams)
   elseif strCommand == "TRIGGER" then
     local ms = tonumber_locale(Select(tParams, "TIME"))
     ms = ms ~= nil and ms > 0 and ms or nil
+    if ms ~= nil and ms > MAX_PULSE_MS then
+      log:warn("%s: a pulse of %s ms is longer than a day; pulsing for a day", name, ms)
+      ms = MAX_PULSE_MS
+    end
     pulseMs = ms or DEFAULT_PULSE_MS
+    gPulsing[key] = C4:GetTime() + pulseMs + PULSE_SETTLE_MS
     if isRelay then
       request = api:pulse(index, ms and ms / ONE_SECOND)
     else
@@ -212,7 +231,10 @@ local function relayCommand(kind, index, strCommand, tParams)
 
   request:next(function()
     log:debug("%s sent to %s", strCommand, name)
+    -- The state its answer showed has the relay on
+    gPulsing[key] = nil
   end, function(failure)
+    gPulsing[key] = nil
     if not failure.stale then
       log:warn("%s to %s failed: %s", strCommand, name, failure.error)
     end
@@ -333,6 +355,11 @@ local function onState(state)
     end
     values:update("Last Poll Time", os.date(), "STRING")
   end)
+  local queued = gQueued
+  gQueued = {}
+  for _, run in ipairs(queued) do
+    run()
+  end
 end
 
 --- A state read or command the module did not answer, or refused.
@@ -342,6 +369,10 @@ local function onFailure(failure)
     log:warn("The module did not answer: %s", failure.error)
   end
   gFailing = true
+  if #gQueued > 0 then
+    log:warn("%d programming command(s) dropped: the module has not answered", #gQueued)
+    gQueued = {}
+  end
   if failure.unauthorized then
     setStatus("Wrong username or password")
   elseif failure.empty then
@@ -524,12 +555,41 @@ local function writePoint(kinds, choice, text, command)
   end)
 end
 
---- The pulse time a programming command gives, in the TIME a connection's Trigger takes.
---- @param text string? Seconds, or blank for the module's own pulse time.
+--- The pulse time a programming command gives, in the TIME a connection's Trigger takes. Seconds
+--- that are not a positive number are ignored, with a warning.
+--- @param text string? Seconds, or blank for the default pulse time.
+--- @param command string For the log.
 --- @return table params
-local function pulseParams(text)
+local function pulseParams(text, command)
+  if IsEmpty(text) then
+    return {}
+  end
   local seconds = tonumber_locale(text)
-  return { TIME = seconds ~= nil and seconds > 0 and seconds * ONE_SECOND or nil }
+  if seconds == nil or seconds ~= seconds or seconds <= 0 then
+    log:warn("%s: Seconds %s is not a positive number; using the default pulse time", command, text)
+    return {}
+  end
+  return { TIME = seconds * ONE_SECOND }
+end
+
+--- Runs a programming command now, or once the module's first state is read, as its lists and
+--- choices come from that state.
+--- @param command string For the log.
+--- @param run fun()
+local function program(command, run)
+  if not canSend(command, command) then
+    return
+  end
+  if #gState > 0 then
+    run()
+    return
+  end
+  if #gQueued >= MAX_QUEUED then
+    log:warn("%s: more than %d commands wait for the module; dropping the oldest", command, MAX_QUEUED)
+    table.remove(gQueued, 1)
+  end
+  log:debug("%s waits for the module's first state", command)
+  table.insert(gQueued, run)
 end
 
 function GCPL.Set_Relay(paramName)
@@ -538,10 +598,12 @@ end
 
 function EC.Set_Relay(tParams)
   log:trace("EC.Set_Relay(%s)", tParams)
-  local point = chosen(RELAY_KINDS, Select(tParams, "Relay"), "Set Relay")
-  if point ~= nil then
-    relayCommand(point.kind, point.index, Select(tParams, "State") == "On" and "ON" or "OFF")
-  end
+  program("Set Relay", function()
+    local point = chosen(RELAY_KINDS, Select(tParams, "Relay"), "Set Relay")
+    if point ~= nil then
+      relayCommand(point.kind, point.index, Select(tParams, "State") == "On" and "ON" or "OFF")
+    end
+  end)
 end
 
 function GCPL.Toggle_Relay(paramName)
@@ -550,10 +612,12 @@ end
 
 function EC.Toggle_Relay(tParams)
   log:trace("EC.Toggle_Relay(%s)", tParams)
-  local point = chosen(RELAY_KINDS, Select(tParams, "Relay"), "Toggle Relay")
-  if point ~= nil then
-    relayCommand(point.kind, point.index, "TOGGLE")
-  end
+  program("Toggle Relay", function()
+    local point = chosen(RELAY_KINDS, Select(tParams, "Relay"), "Toggle Relay")
+    if point ~= nil then
+      relayCommand(point.kind, point.index, "TOGGLE")
+    end
+  end)
 end
 
 function GCPL.Pulse_Relay(paramName)
@@ -562,10 +626,12 @@ end
 
 function EC.Pulse_Relay(tParams)
   log:trace("EC.Pulse_Relay(%s)", tParams)
-  local point = chosen(RELAY_KINDS, Select(tParams, "Relay"), "Pulse Relay")
-  if point ~= nil then
-    relayCommand(point.kind, point.index, "TRIGGER", pulseParams(Select(tParams, "Seconds")))
-  end
+  program("Pulse Relay", function()
+    local point = chosen(RELAY_KINDS, Select(tParams, "Relay"), "Pulse Relay")
+    if point ~= nil then
+      relayCommand(point.kind, point.index, "TRIGGER", pulseParams(Select(tParams, "Seconds"), "Pulse Relay"))
+    end
+  end)
 end
 
 function GCPL.Pulse_Relay_If_Off(paramName)
@@ -575,15 +641,18 @@ end
 --- Pulses only a relay the module last read as off, so a pulse already running is not restarted.
 function EC.Pulse_Relay_If_Off(tParams)
   log:trace("EC.Pulse_Relay_If_Off(%s)", tParams)
-  local point = chosen(RELAY_KINDS, Select(tParams, "Relay"), "Pulse Relay If Off")
-  if point == nil then
-    return
-  end
-  if point.text == "1" then
-    log:debug("Pulse Relay If Off: %s is on; not pulsed", point.connection)
-    return
-  end
-  relayCommand(point.kind, point.index, "TRIGGER", pulseParams(Select(tParams, "Seconds")))
+  program("Pulse Relay If Off", function()
+    local point = chosen(RELAY_KINDS, Select(tParams, "Relay"), "Pulse Relay If Off")
+    if point == nil then
+      return
+    end
+    local pulsing = gPulsing[point.key]
+    if point.text == "1" or (pulsing ~= nil and C4:GetTime() < pulsing) then
+      log:debug("Pulse Relay If Off: %s is on; not pulsed", point.connection)
+      return
+    end
+    relayCommand(point.kind, point.index, "TRIGGER", pulseParams(Select(tParams, "Seconds"), "Pulse Relay If Off"))
+  end)
 end
 
 function GCPL.Set_Register(paramName)
@@ -592,7 +661,9 @@ end
 
 function EC.Set_Register(tParams)
   log:trace("EC.Set_Register(%s)", tParams)
-  writePoint(REGISTER_KINDS, Select(tParams, "Register"), Select(tParams, "Value"), "Set Register")
+  program("Set Register", function()
+    writePoint(REGISTER_KINDS, Select(tParams, "Register"), Select(tParams, "Value"), "Set Register")
+  end)
 end
 
 function GCPL.Set_Counter(paramName)
@@ -601,7 +672,9 @@ end
 
 function EC.Set_Counter(tParams)
   log:trace("EC.Set_Counter(%s)", tParams)
-  writePoint(COUNTER_KINDS, Select(tParams, "Counter"), Select(tParams, "Value"), "Set Counter")
+  program("Set Counter", function()
+    writePoint(COUNTER_KINDS, Select(tParams, "Counter"), Select(tParams, "Value"), "Set Counter")
+  end)
 end
 
 function GCPL.Set_Analog_Output(paramName)
@@ -610,7 +683,9 @@ end
 
 function EC.Set_Analog_Output(tParams)
   log:trace("EC.Set_Analog_Output(%s)", tParams)
-  writePoint(ANALOG_OUTPUT_KINDS, Select(tParams, "Output"), Select(tParams, "Value"), "Set Analog Output")
+  program("Set Analog Output", function()
+    writePoint(ANALOG_OUTPUT_KINDS, Select(tParams, "Output"), Select(tParams, "Value"), "Set Analog Output")
+  end)
 end
 
 -- ─── Updates ───────────────────────────────────────────────────────────────

@@ -641,17 +641,109 @@ do
   T.eq("a value that is not a number is not sent", sentSince(module, from), {})
 end
 
+--- How many lines in `output` hold `text`.
+--- @param output string
+--- @param text string
+--- @return integer
+local function linesWith(output, text)
+  local _, count = output:gsub(text:gsub("%p", "%%%0"), "")
+  return count
+end
+
+local PRINT = { ["IP Address"] = "192.0.2.10", ["Log Level"] = "4 - Debug", ["Log Mode"] = "Print" }
+
 T.section("A programming command with no module set")
 do
   CBW.fresh()
-  CBW.Module.new("x410-e")
-  CBW.load(IP)
-  local module = CBW.current
+  local module = CBW.Module.new("x410-e")
+  CBW.load(PRINT)
   UpdateProperty("IP Address", "")
   OnPropertyChanged("IP Address")
   local from = #module:commands()
-  ExecuteCommand("Set Relay", { Relay = "Relay 1", State = "On" })
-  T.eq("is sent nothing", sentSince(module, from), {})
+  local _, _, output = T.capture(function()
+    ExecuteCommand("Set Relay", { Relay = "Relay 1", State = "On" })
+  end)
+  T.eq("says why", linesWith(output, "no IP Address is set"), 1)
+  UpdateProperty("IP Address", IP["IP Address"])
+  OnPropertyChanged("IP Address")
+  CBW.clock.run(6000)
+  T.eq("and is not sent once the module is set", sentSince(module, from), {})
+end
+
+T.section("Pulse Relay If Off twice while the first pulse is on its way")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(IP)
+  local from = #module:commands()
+  module:hold()
+  ExecuteCommand("Pulse Relay If Off", { Relay = "Relay 4" })
+  ExecuteCommand("Pulse Relay If Off", { Relay = "Relay 4" })
+  module:release()
+  T.eq("pulses once", sentSince(module, from), { "relay4=2" })
+end
+
+T.section("Programming commands before the module's first state")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  module:hold()
+  CBW.load(IP)
+  ExecuteCommand("Set Relay", { Relay = "Relay 2", State = "On" })
+  for _ = 1, 21 do
+    ExecuteCommand("Toggle Relay", { Relay = "Relay 3" })
+  end
+  T.eq("wait for it", module:commands(), {})
+  module:release()
+  local sent = module:commands()
+  T.eq("then run, the oldest dropped past twenty", #sent, 20)
+  T.eq("in order", { sent[1], sent[20] }, { "relay3=5", "relay3=5" })
+
+  CBW.fresh()
+  module = CBW.Module.new("x410-e")
+  module.down = true
+  CBW.load(PRINT)
+  ExecuteCommand("Set Relay", { Relay = "Relay 2", State = "On" })
+  local _, _, output = T.capture(function()
+    CBW.clock.run(15000)
+  end)
+  T.eq("are dropped, once, when the module does not answer", linesWith(output, "dropped"), 1)
+  module.down = false
+  CBW.clock.run(6000)
+  T.eq("and never sent", module:commands(), {})
+end
+
+T.section("Pulse times programming gives")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(PRINT)
+  local from = #module:commands()
+  local _, _, output = T.capture(function()
+    ExecuteCommand("Pulse Relay", { Relay = "Relay 1", Seconds = "5s" })
+    CBW.clock.run(3000)
+    ExecuteCommand("Pulse Relay", { Relay = "Relay 2", Seconds = "-3" })
+    CBW.clock.run(3000)
+    ExecuteCommand("Pulse Relay", { Relay = "Relay 3", Seconds = "3000000" })
+  end)
+  T.eq("are ignored when not a positive number, with a warning", linesWith(output, "not a positive number"), 2)
+  T.eq("and a day at most", linesWith(output, "longer than a day"), 1)
+  T.eq("as sent", sentSince(module, from), { "relay1=2", "relay2=2", "pulseTime3=86400&relay3=2" })
+end
+
+T.section("Values programming gives")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x417")
+  CBW.load(IP)
+  local from = #module:commands()
+  ExecuteCommand("Set Register", { Register = "Register 1", Value = "1e20" })
+  ExecuteCommand("Set Analog Output", { Output = "Analog Output 1", Value = "1.23456" })
+  ExecuteCommand("Set Counter", { Counter = "Counter 1", Value = "1e999" })
+  T.eq("go in plain decimal, and one that is not finite is not sent", sentSince(module, from), {
+    "register1=100000000000000000000",
+    "analogOutput1=1.235",
+  })
 end
 
 T.finish()

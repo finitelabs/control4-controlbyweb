@@ -212,6 +212,23 @@ function Api:readDiagnostics()
   end)
 end
 
+--- A number as a query value: plain decimal with at most three places, URL-encoded. Nil for one
+--- that is not finite.
+--- @param value number
+--- @return string? text
+local function queryNumber(value)
+  if value ~= value or value == math.huge or value == -math.huge then
+    return nil
+  end
+  local text = string.format("%.3f", value):gsub("0+$", ""):gsub("%.$", "")
+  if text == "-0" then
+    text = "0"
+  end
+  return (text:gsub("[^%w%.%-]", function(c)
+    return string.format("%%%02X", c:byte())
+  end))
+end
+
 --- The query that sets a relay or digital I/O, in the form the module's dialect documents: relayN on
 --- the 400 Series, relayNState on the numbered models and before the module first answers, as both
 --- take it, and relayState on the original WebRelay. Digital I/O takes digitalION.
@@ -263,7 +280,7 @@ function Api:pulse(index, seconds)
   local query = command(points.Kind.RELAY, index, "2", self._dialect)
   if seconds ~= nil and seconds > 0 then
     local time = self._dialect == points.Dialect.ORIGINAL and "pulseTime" or ("pulseTime" .. index)
-    query = string.format("%s=%s&%s", time, tostring_return_period(seconds), query)
+    query = string.format("%s=%s&%s", time, queryNumber(seconds) or "", query)
   end
   return self:_state(query)
 end
@@ -275,7 +292,11 @@ end
 --- @return Deferred<ControlByWebState, ControlByWebFailure> state The module's state after it.
 function Api:write(tag, value)
   log:debug("Setting %s to %s", tag, value)
-  return self:_state(string.format("%s=%s", tag, tostring_return_period(value)))
+  local text = queryNumber(value)
+  if text == nil then
+    return reject({ error = string.format("%s is not a number the module takes", tostring(value)) })
+  end
+  return self:_state(string.format("%s=%s", tag, text))
 end
 
 return Api
