@@ -52,6 +52,7 @@ M.WEB_PAGE = "<!DOCTYPE html><html><head><title>ControlByWeb</title></head><body
 --- @field down boolean When true, the module does not answer.
 --- @field httpOff boolean When true, the module answers HTTPS only, as one with HTTP turned off does.
 --- @field tlsBroken boolean When true, the module's HTTPS handshake fails.
+--- @field timeoutError string? When set, the module times out with this as lib.http's error text.
 --- @field held table[]? While a list, answers wait in it until `release`.
 local Module = {}
 Module.__index = Module
@@ -189,6 +190,9 @@ function Module:answer(url, headers, options)
     self.requests,
     { url = url, scheme = scheme, path = path, query = query, order = order, headers = headers, options = options }
   )
+  if self.timeoutError ~= nil then
+    return false, { error = self.timeoutError, code = 0 }
+  end
   if self.down or (scheme == "http" and self.httpOff) then
     return false, { error = "HTTP GET request failed; Couldn't connect to server", code = 0 }
   end

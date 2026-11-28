@@ -100,10 +100,12 @@ function Api:_get(path)
     return response.body
   end, function(failure)
     local text = Select(failure, "error") or tostring(failure)
+    -- Only the controller's reason, after lib.http's "failed;": the text before it holds the address
+    local reason = text:match(" failed[^;]*;(.*)$") or ""
     return reject({
       error = text,
       unauthorized = Select(failure, "code") == 401,
-      secure = self._https and (text:find("SSL", 1, true) or text:find("TLS", 1, true)) ~= nil or nil,
+      secure = self._https and (reason:find("SSL", 1, true) or reason:find("TLS", 1, true)) ~= nil or nil,
       stale = generation ~= self._generation or nil,
     })
   end)

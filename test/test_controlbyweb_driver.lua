@@ -331,6 +331,24 @@ do
   T.eq("connects once the module completes it", Properties["Driver Status"], "Connected")
 end
 
+T.section("A timeout from a host whose name holds SSL")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  module.timeoutError = "HTTP GET request to https://CBW-SSL.local/state.xml failed; Operation timed out"
+  CBW.load({ ["IP Address"] = "CBW-SSL.local", ["Use HTTPS"] = "On" })
+  T.eq("is a module not responding", Properties["Driver Status"], "Module not responding")
+end
+
+T.section("An SSL error over HTTP")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  module.timeoutError = "HTTP GET request failed; SSL connect error"
+  CBW.load(IP)
+  T.eq("is a module not responding", Properties["Driver Status"], "Module not responding")
+end
+
 T.section("A module that stops answering")
 do
   CBW.fresh()
