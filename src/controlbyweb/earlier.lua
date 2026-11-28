@@ -23,12 +23,15 @@ end
 local M = {}
 
 --- The earlier driver kept each variable's last value as text by name; lib.values keeps a record
---- per name with the variable's type. Each such value becomes a record: the module's own variables
---- first, then the rest by name, the order a restart adds them in. Only a table with an index is a
---- record already. A name this driver does not use is dropped.
+--- per name with the variable's type. Each such value becomes a record, in the order of the ids
+--- its variable has now, as a restart on an OS without variable renames adds them in that order
+--- and so gives each its id again. A value with no variable follows: the module's own variables
+--- first, then the rest by name. Only a table with an index is a record already. A name this
+--- driver does not use is dropped.
 --- @param saved any What lib.values' key holds.
+--- @param ids table<string, integer>? Each variable's id on the controller now, by name.
 --- @return table<string, Value>? values The records, or nil when there is nothing to convert.
-function M.values(saved)
+function M.values(saved, ids)
   if type(saved) ~= "table" then
     return nil
   end
@@ -47,7 +50,12 @@ function M.values(saved)
   for i, name in ipairs(points.INFO_VARIABLES) do
     rank[name] = i
   end
+  ids = ids or {}
   table.sort(legacy, function(a, b)
+    local ia, ib = ids[a] or math.huge, ids[b] or math.huge
+    if ia ~= ib then
+      return ia < ib
+    end
     local ra, rb = rank[a] or math.huge, rank[b] or math.huge
     if ra ~= rb then
       return ra < rb

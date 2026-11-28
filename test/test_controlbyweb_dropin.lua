@@ -227,6 +227,23 @@ do
   ShimVariableRename(true)
 end
 
+T.section("A Director restart after the update on OS 3")
+do
+  ShimVariableRename(false)
+  local ids = installEarlierDriver()
+  local module = CBW.Module.new("x410-e")
+  module.down = true
+  CBW.reload("update")
+  CBW.load(PROPS)
+  CBW.reload("restart")
+  CBW.load(PROPS)
+  local after = variableIds()
+  for _, entry in ipairs(SAVED_VALUES) do
+    T.eq(entry[1] .. " comes back at its earlier id", after[entry[1]], ids[entry[1]])
+  end
+  ShimVariableRename(true)
+end
+
 T.section("An earlier reading saved from an empty element")
 do
   installEarlierDriver()
