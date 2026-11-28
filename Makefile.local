@@ -16,7 +16,7 @@ $(MOCK_STAMP): $(MOCK_DIR)/requirements.txt
 	@touch $@
 
 .PHONY: mock-controlbyweb-deps mock-controlbyweb test-mock-controlbyweb \
-	fmt-mock-controlbyweb check-mock-controlbyweb-fmt
+	fmt-mock-controlbyweb check-mock-controlbyweb-fmt gen-controlbyweb-fixtures check-controlbyweb-fixtures
 
 mock-controlbyweb-deps: ## Recompile the mock's requirements.txt (UPGRADE=1 to upgrade)
 	@test -x $(MOCK_PY) || python3 -m venv $(MOCK_VENV)
@@ -32,10 +32,18 @@ test-mock-controlbyweb: $(MOCK_STAMP) ## Run the mock's own tests
 
 # Formatter settings stay here, not in a config file.
 MOCK_BLACK := $(MOCK_VENV)/bin/black --line-length 100
-MOCK_PY_FILES := $(MOCK_DIR)/mock_controlbyweb $(MOCK_DIR)/tests
+MOCK_PY_FILES := $(MOCK_DIR)/mock_controlbyweb $(MOCK_DIR)/tests test/gen_controlbyweb_fixtures.py
 
 fmt-mock-controlbyweb: $(MOCK_STAMP) ## Format the mock's Python
 	$(MOCK_BLACK) $(MOCK_PY_FILES)
 
 check-mock-controlbyweb-fmt: $(MOCK_STAMP) ## Assert the mock's Python is formatted
 	$(MOCK_BLACK) --check $(MOCK_PY_FILES)
+
+# ─── ControlByWeb fixtures for the Lua suites (test/fixtures/controlbyweb) ────
+
+gen-controlbyweb-fixtures: ## Write the Lua suites' ControlByWeb pages from the mock's profiles
+	python3 test/gen_controlbyweb_fixtures.py
+
+check-controlbyweb-fixtures: ## Assert the Lua suites' ControlByWeb pages match the mock
+	python3 test/gen_controlbyweb_fixtures.py --check

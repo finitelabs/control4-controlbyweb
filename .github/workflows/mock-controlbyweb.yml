@@ -30,3 +30,6 @@ jobs:
 
       - name: Test the mock
         run: make test-mock-controlbyweb
+
+      - name: Check the Lua suites' ControlByWeb fixtures against the mock
+        run: make check-controlbyweb-fixtures

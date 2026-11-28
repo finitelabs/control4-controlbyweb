@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<datavalues>
+<relay1>0</relay1>
+<relay2>0</relay2>
+<relay3>0</relay3>
+<relay4>0</relay4>
+<analogInput1>4.96</analogInput1>
+<analogInput2>4.96</analogInput2>
+<analogInput3>4.97</analogInput3>
+<analogInput4>0.00</analogInput4>
+<vin>24.1</vin>
+<utcTime>1795800000</utcTime>
+<timezoneOffset>-25200</timezoneOffset>
+<serialNumber>00:0C:C8:A1:00:04</serialNumber>
+</datavalues>

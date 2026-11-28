@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<datavalues>
+<digitalIO1>0</digitalIO1>
+<digitalIO2>0</digitalIO2>
+<digitalIO3>1</digitalIO3>
+<digitalIO4>0</digitalIO4>
+<frequencyInput>0.00</frequencyInput>
+<vin>24.1</vin>
+<utcTime>1795800000</utcTime>
+<timezoneOffset>-25200</timezoneOffset>
+<serialNumber>00:0C:C8:A1:00:06</serialNumber>
+</datavalues>
