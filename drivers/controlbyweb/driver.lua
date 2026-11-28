@@ -79,6 +79,14 @@ local gDiagnosticsAt = nil
 --- @type table<string, ControlByWebPoint>
 local gPoints = {}
 
+--- Every point in the module's last state, in tag order, for the programming commands' lists.
+--- @type ControlByWebPoint[]
+local gState = {}
+
+--- The names set on the module, by state tag, which a new point's connection takes.
+--- @type table<string, string>
+local gNames = {}
+
 --- Connections told their point's state since the last Connect, by key.
 --- @type table<string, boolean>
 local gNotified = {}
@@ -148,6 +156,24 @@ local function notify(point, binding)
   gNotified[point.key] = true
 end
 
+--- Whether a command can go to the module now, logging why not.
+--- @param name string The point's name, for the log.
+--- @param what string The command, for the log.
+--- @return boolean
+local function canSend(name, what)
+  if not api:isConfigured() then
+    log:warn("%s: no IP Address is set; %s not sent", name, what)
+    return false
+  end
+  --#ifdef DRIVERCENTRAL
+  if not drivercentral:licensed() then
+    log:warn("%s: no active license; %s not sent", name, what)
+    return false
+  end
+  --#endif
+  return true
+end
+
 --- Runs a relay or digital I/O command from its connection.
 --- @param kind ControlByWebPointKind
 --- @param index string
@@ -157,16 +183,9 @@ local function relayCommand(kind, index, strCommand, tParams)
   log:trace("relayCommand(%s, %s, %s, %s)", kind, index, strCommand, tParams)
   local key = kind .. index
   local name = Select(gPoints, key, "connection") or key
-  if not api:isConfigured() then
-    log:warn("%s: no IP Address is set; %s not sent", name, strCommand)
+  if not canSend(name, strCommand) then
     return
   end
-  --#ifdef DRIVERCENTRAL
-  if not drivercentral:licensed() then
-    log:warn("%s: no active license; %s not sent", name, strCommand)
-    return
-  end
-  --#endif
   local isRelay = kind == points.Kind.RELAY
   local on = Select(gPoints, key, "text") == "1"
   local request, pulseMs
@@ -258,12 +277,14 @@ local function onState(state)
   end
   gFailing = false
   setStatus("Connected")
+  gState = state.points
   persist:defer(function()
     local abandoned = TableDeepCopy(bindings:getDynamicBindings(BINDING_NS))
     local shown = {}
     for _, point in ipairs(state.points) do
       local binding
-      local existed = point.key ~= nil and bindings:getDynamicBinding(BINDING_NS, point.key) ~= nil
+      local saved = point.key ~= nil and bindings:getDynamicBinding(BINDING_NS, point.key) or nil
+      local existed = saved ~= nil
       -- A humidity sensor, or one that has read nothing yet, keeps a Temperature connection only
       -- if a project already has one, so a humidity sensor's first missed reading adds none.
       local humiditySensor = point.humidity ~= nil or (point.humidityKey ~= nil and point.number == nil)
@@ -272,7 +293,10 @@ local function onState(state)
         abandoned[point.humidityKey] = nil
       end
       if point.key ~= nil and (existed or not humiditySensor) then
-        binding = bindings:getOrAddDynamicBinding(BINDING_NS, point.key, "PROXY", true, point.connection, point.class)
+        -- A new connection takes the point's name on the module; one a project has keeps its own,
+        -- as the bindings library renames a connection given another name
+        local name = Select(saved, "displayName") or gNames[point.tag] or point.connection
+        binding = bindings:getOrAddDynamicBinding(BINDING_NS, point.key, "PROXY", true, name, point.class)
         if binding == nil then
           log:error("No connection left for %s; the driver has run out of connection ids", point.connection)
         else
@@ -343,15 +367,25 @@ local function showDiagnostics(info)
   end)
 end
 
---- Reads the module's state, and its diagnostics when they are due.
+--- Reads the module's state, and its names and diagnostics when they are due. The names come
+--- first, so a connection the state adds takes its name on the module.
 local function poll()
-  api:poll()
   local now = C4:GetTime()
-  if gDiagnosticsAt == nil or now - gDiagnosticsAt >= DIAGNOSTICS_MS then
-    gDiagnosticsAt = now
-    -- A failure here is the poll's to report
-    api:readDiagnostics():next(showDiagnostics, function() end)
+  if gDiagnosticsAt ~= nil and now - gDiagnosticsAt < DIAGNOSTICS_MS then
+    api:poll()
+    return
   end
+  gDiagnosticsAt = now
+  -- A failure here is the poll's to report
+  api
+    :readNames()
+    :next(function(names)
+      gNames = names
+    end, function() end)
+    :next(function()
+      api:poll()
+    end)
+  api:readDiagnostics():next(showDiagnostics, function() end)
 end
 
 --- Polls the module every `ms`.
@@ -370,6 +404,8 @@ local function connect()
   gFailing = false
   gDiagnosticsAt = nil
   gNotified = {}
+  gNames = {}
+  gState = {}
   api:configure(Properties["IP Address"], Properties["Username"], Properties["Password"])
   if not gInitialized then
     return
@@ -413,6 +449,169 @@ local function licenseChanged(licensed)
   connect()
 end
 --#endif
+
+-- ─── Programming commands ──────────────────────────────────────────────────
+
+--- The kinds each programming command's list offers.
+local RELAY_KINDS = { [points.Kind.RELAY] = true, [points.Kind.DIGITAL_IO] = true }
+local REGISTER_KINDS = { [points.Kind.REGISTER] = true }
+local COUNTER_KINDS = { [points.Kind.COUNTER] = true }
+local ANALOG_OUTPUT_KINDS = { [points.Kind.ANALOG_OUTPUT] = true }
+
+--- A point's name in a command's list: the driver's name for it, then its name on the module.
+--- @param point ControlByWebPoint
+--- @return string base The driver's name, which a saved choice is matched by.
+--- @return string label
+local function choiceLabel(point)
+  local base = point.connection or point.variable
+  local name = gNames[point.tag]
+  return base, name ~= nil and string.format("%s (%s)", base, name) or base
+end
+
+--- The points of `kinds` in the module's last state, as a command's list shows them.
+--- @param kinds table<ControlByWebPointKind, boolean>
+--- @return string[] labels
+local function choices(kinds)
+  local labels = {}
+  for _, point in ipairs(gState) do
+    if kinds[point.kind] then
+      local _, label = choiceLabel(point)
+      table.insert(labels, label)
+    end
+  end
+  return labels
+end
+
+--- The point a command's choice names, matched by the driver's name so a name changed on the
+--- module keeps the programming working. Logs and returns nil for one the module no longer reports.
+--- @param kinds table<ControlByWebPointKind, boolean>
+--- @param choice string?
+--- @param command string For the log.
+--- @return ControlByWebPoint?
+local function chosen(kinds, choice, command)
+  local wanted = tostring(choice or ""):match("^(.-) %(.*%)$") or tostring(choice or "")
+  for _, point in ipairs(gState) do
+    if kinds[point.kind] and choiceLabel(point) == wanted then
+      return point
+    end
+  end
+  log:warn("%s: the module reports no %s", command, choice or "point")
+  return nil
+end
+
+--- Sets a register, counter or analog output from a programming command.
+--- @param kinds table<ControlByWebPointKind, boolean>
+--- @param choice string?
+--- @param text string? The value, as programming gives it.
+--- @param command string For the log.
+local function writePoint(kinds, choice, text, command)
+  local point = chosen(kinds, choice, command)
+  if point == nil then
+    return
+  end
+  local value = tonumber_locale(text)
+  if value == nil then
+    log:warn("%s: %s is not a number; not sent", command, text or "no value")
+    return
+  end
+  if not canSend(point.variable, command) then
+    return
+  end
+  api:write(point.tag, value):next(nil, function(failure)
+    if not failure.stale then
+      log:warn("%s to %s failed: %s", command, point.variable, failure.error)
+    end
+  end)
+end
+
+--- The pulse time a programming command gives, in the TIME a connection's Trigger takes.
+--- @param text string? Seconds, or blank for the module's own pulse time.
+--- @return table params
+local function pulseParams(text)
+  local seconds = tonumber_locale(text)
+  return { TIME = seconds ~= nil and seconds > 0 and seconds * ONE_SECOND or nil }
+end
+
+function GCPL.Set_Relay(paramName)
+  return paramName == "Relay" and choices(RELAY_KINDS) or {}
+end
+
+function EC.Set_Relay(tParams)
+  log:trace("EC.Set_Relay(%s)", tParams)
+  local point = chosen(RELAY_KINDS, Select(tParams, "Relay"), "Set Relay")
+  if point ~= nil then
+    relayCommand(point.kind, point.index, Select(tParams, "State") == "On" and "ON" or "OFF")
+  end
+end
+
+function GCPL.Toggle_Relay(paramName)
+  return paramName == "Relay" and choices(RELAY_KINDS) or {}
+end
+
+function EC.Toggle_Relay(tParams)
+  log:trace("EC.Toggle_Relay(%s)", tParams)
+  local point = chosen(RELAY_KINDS, Select(tParams, "Relay"), "Toggle Relay")
+  if point ~= nil then
+    relayCommand(point.kind, point.index, "TOGGLE")
+  end
+end
+
+function GCPL.Pulse_Relay(paramName)
+  return paramName == "Relay" and choices(RELAY_KINDS) or {}
+end
+
+function EC.Pulse_Relay(tParams)
+  log:trace("EC.Pulse_Relay(%s)", tParams)
+  local point = chosen(RELAY_KINDS, Select(tParams, "Relay"), "Pulse Relay")
+  if point ~= nil then
+    relayCommand(point.kind, point.index, "TRIGGER", pulseParams(Select(tParams, "Seconds")))
+  end
+end
+
+function GCPL.Pulse_Relay_If_Off(paramName)
+  return paramName == "Relay" and choices(RELAY_KINDS) or {}
+end
+
+--- Pulses only a relay the module last read as off, so a pulse already running is not restarted.
+function EC.Pulse_Relay_If_Off(tParams)
+  log:trace("EC.Pulse_Relay_If_Off(%s)", tParams)
+  local point = chosen(RELAY_KINDS, Select(tParams, "Relay"), "Pulse Relay If Off")
+  if point == nil then
+    return
+  end
+  if point.text == "1" then
+    log:debug("Pulse Relay If Off: %s is on; not pulsed", point.connection)
+    return
+  end
+  relayCommand(point.kind, point.index, "TRIGGER", pulseParams(Select(tParams, "Seconds")))
+end
+
+function GCPL.Set_Register(paramName)
+  return paramName == "Register" and choices(REGISTER_KINDS) or {}
+end
+
+function EC.Set_Register(tParams)
+  log:trace("EC.Set_Register(%s)", tParams)
+  writePoint(REGISTER_KINDS, Select(tParams, "Register"), Select(tParams, "Value"), "Set Register")
+end
+
+function GCPL.Set_Counter(paramName)
+  return paramName == "Counter" and choices(COUNTER_KINDS) or {}
+end
+
+function EC.Set_Counter(tParams)
+  log:trace("EC.Set_Counter(%s)", tParams)
+  writePoint(COUNTER_KINDS, Select(tParams, "Counter"), Select(tParams, "Value"), "Set Counter")
+end
+
+function GCPL.Set_Analog_Output(paramName)
+  return paramName == "Output" and choices(ANALOG_OUTPUT_KINDS) or {}
+end
+
+function EC.Set_Analog_Output(tParams)
+  log:trace("EC.Set_Analog_Output(%s)", tParams)
+  writePoint(ANALOG_OUTPUT_KINDS, Select(tParams, "Output"), Select(tParams, "Value"), "Set Analog Output")
+end
 
 -- ─── Updates ───────────────────────────────────────────────────────────────
 

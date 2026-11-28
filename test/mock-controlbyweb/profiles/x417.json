@@ -1,0 +1,44 @@
+{
+  "model": "X-417",
+  "api": "400",
+  "firmware": "3.13.8.0",
+  "serial": "00:0C:C8:A1:00:0B",
+  "min_rec_refresh": 3,
+  "pulse_duration": 1.0,
+  "io": [
+    [
+      "analogOutput1",
+      "0.00"
+    ],
+    [
+      "analogOutput2",
+      "5.00"
+    ],
+    [
+      "register1",
+      "0"
+    ],
+    [
+      "count1",
+      "0"
+    ],
+    [
+      "vin",
+      "24.0"
+    ],
+    [
+      "utcTime",
+      null
+    ],
+    [
+      "timezoneOffset",
+      "-25200"
+    ]
+  ],
+  "names": {
+    "analogOutput2": "damperPosition"
+  },
+  "units": {
+    "vin": "V"
+  }
+}

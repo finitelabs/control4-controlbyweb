@@ -61,6 +61,8 @@ them, and its settings all carry over.
 - Relay commands from any bound driver: on, off, toggle, and a pulse for a set
   time
 - A variable for each reading the module reports, for programming
+- Programming commands for relays, registers, counters and analog outputs
+- New connections named as on the module
 - Polling at the rate the module recommends
 - Installs over the earlier ControlByWeb driver and keeps its connections,
   variables and settings
@@ -208,6 +210,7 @@ point's number on the module.
 | `Frequency N`         | Number  | The frequency input's reading                     |
 | `Input N High Time`   | Number  | How long the input has been on                    |
 | `Analog Input N`      | Number  | The analog input's reading                        |
+| `Analog Output N`     | Number  | The analog output's setting                       |
 | `Register N`          | String  | The register's value                              |
 | `External Variable N` | Number  | The external variable's value                     |
 | `Reboot State`        | Number  | The WebRelay's reboot state                       |
@@ -219,6 +222,23 @@ point's number on the module.
 | `Model Number`        | String  | The module's model                                |
 | `Serial Number`       | String  | The module's serial number                        |
 | `Firmware Revision`   | String  | The module's firmware version                     |
+
+### Commands
+
+Each command lists the points the module last reported, with the name set on the
+module after the driver's name when it has one.
+
+| Command              | Description                                                            |
+| -------------------- | ---------------------------------------------------------------------- |
+| `Set Relay`          | Turns a relay or digital I/O on or off                                 |
+| `Toggle Relay`       | Toggles a relay or digital I/O                                         |
+| `Pulse Relay`        | Turns a relay or digital I/O on for the seconds given                  |
+| `Pulse Relay If Off` | Pulses a relay or digital I/O only if it is off                        |
+| `Set Register`       | Sets a register to a number                                            |
+| `Set Counter`        | Sets a counter to a number                                             |
+| `Set Analog Output`  | Sets an analog output to a number, in the unit the output is set up in |
+
+A pulse with no seconds given lasts the module's own pulse time.
 
 ## Connections
 
@@ -233,8 +253,10 @@ point's number on the module.
 | `Temperature N` | Temperature (provider)    | Shows the sensor's temperature                                                          |
 | `Humidity N`    | Humidity (provider)       | Shows the sensor's humidity                                                             |
 
-A relay pulsed with a time stays on for that time. Without one, it stays on for
-the module's own pulse time, and a digital I/O stays on for one second.
+A new connection takes the name set for its point on the module, and a
+connection the project already has keeps its name. A relay pulsed with a time
+stays on for that time. Without one, it stays on for the module's own pulse
+time, and a digital I/O stays on for one second.
 
 A humidity sensor shows its reading on its `Humidity N` connection and variable,
 and gets no `Temperature N` connection. A sensor gets its connection at its
@@ -284,3 +306,7 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added a variable for each reading the module reports, there from the moment
   the driver starts
 - Added polling at the rate the module recommends
+- Added programming commands to set, toggle and pulse relays, to pulse a relay
+  only if it is off, and to set registers, counters and analog outputs
+- Added the names set on the module to new connections and to the commands'
+  lists

@@ -32,6 +32,7 @@ M.Kind = {
   COUNTER = "count",
   FREQUENCY = "frequency",
   ANALOG_INPUT = "analogInput",
+  ANALOG_OUTPUT = "analogOutput",
   REGISTER = "register",
   VOLTAGE = "vin",
   CLOCK = "utcTime",
@@ -71,6 +72,7 @@ local KINDS = {
   [M.Kind.COUNTER] = { variable = "Counter %s", varType = "NUMBER" },
   [M.Kind.FREQUENCY] = { variable = "Frequency %s", varType = "NUMBER" },
   [M.Kind.ANALOG_INPUT] = { variable = "Analog Input %s", varType = "NUMBER" },
+  [M.Kind.ANALOG_OUTPUT] = { variable = "Analog Output %s", varType = "NUMBER" },
   [M.Kind.REGISTER] = { variable = "Register %s", varType = "STRING" },
   [M.Kind.VOLTAGE] = { variable = "Voltage Input", varType = "NUMBER" },
   [M.Kind.CLOCK] = { variable = "Onboard Timestamp", varType = "NUMBER" },
@@ -245,6 +247,33 @@ local function humidityPoint(sensor)
     class = info.class,
     connection = info.connection:format(sensor.index),
   }
+end
+
+--- The name the module's web page shows for a point named on it: waterSensor reads Water Sensor.
+--- @param custom string The tag customState gives the point.
+--- @return string name
+function M.displayName(custom)
+  local spaced = custom:gsub("(%l)(%u)", "%1 %2"):gsub("(%a)(%d)", "%1 %2"):gsub("(%d)(%a)", "%1 %2")
+  return (spaced:gsub("^%l", string.upper))
+end
+
+--- The names set on the module, by state tag, from its state and customState pages: customState
+--- lists the same points in the same order, under a point's own name when it has one.
+--- @param stateTags string[] The state page's tags in page order.
+--- @param customTags string[] The customState page's tags in page order.
+--- @return table<string, string> names
+function M.names(stateTags, customTags)
+  local names = {}
+  if #stateTags ~= #customTags then
+    return names
+  end
+  for i, tag in ipairs(stateTags) do
+    local custom = customTags[i]
+    if custom ~= tag and custom:match("^%l[%w]*$") then
+      names[tag] = M.displayName(custom)
+    end
+  end
+  return names
 end
 
 --- Reads a state page's tags into points.

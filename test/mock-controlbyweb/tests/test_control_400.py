@@ -141,3 +141,13 @@ async def test_digital_io_ignores_the_state_suffix(mock):
     inst = await mock("x420")
     await get(inst, "/state.xml?digitalIO1State=1")
     assert xml_values((await get(inst, "/state.xml")).text)["digitalIO1"] == "0"
+
+
+async def test_analog_output_write_and_its_name(mock):
+    inst = await mock("x417")
+    v = xml_values((await get(inst, "/state.xml?analogOutput1=7.25")).text)
+    assert v["analogOutput1"] == "7.25" and v["analogOutput2"] == "5.00"
+    await get(inst, "/state.xml?analogOutput1=volts")
+    assert inst.device.values["analogOutput1"] == "7.25"
+    custom = xml_values((await get(inst, "/customState.xml")).text)
+    assert custom["damperPosition"] == "5.00" and "analogOutput2" not in custom

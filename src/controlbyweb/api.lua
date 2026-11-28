@@ -146,6 +146,37 @@ function Api:_state(query)
     end)
 end
 
+--- A page's element names in page order, or nil for a page that is not a state page.
+--- @param body string
+--- @return string[]? tags
+local function tagOrder(body)
+  if type(body) ~= "string" or not body:find("<datavalues>", 1, true) then
+    return nil
+  end
+  local tags = {}
+  for tag in body:gmatch("<([%a_][%w_]*)[^>]*>") do
+    if tag ~= "datavalues" then
+      table.insert(tags, tag)
+    end
+  end
+  return tags
+end
+
+--- Reads the names set on the module, by state tag. Resolves an empty table for a module that
+--- names nothing or has no customState page.
+--- @return Deferred<table<string, string>, ControlByWebFailure> names
+function Api:readNames()
+  return self:_get("/customState.xml"):next(function(custom)
+    local customTags = tagOrder(custom)
+    if customTags == nil then
+      return {}
+    end
+    return self:_get("/state.xml"):next(function(state)
+      return points.names(tagOrder(state) or {}, customTags)
+    end)
+  end)
+end
+
 --- Reads the module's state, unless a read is still waiting for its answer.
 function Api:poll()
   if self._polling or not self:isConfigured() then
@@ -235,6 +266,16 @@ function Api:pulse(index, seconds)
     query = string.format("%s=%s&%s", time, tostring_return_period(seconds), query)
   end
   return self:_state(query)
+end
+
+--- Sets a register, counter or analog output to a number: registerN, countN and analogOutputN,
+--- as the 400 Series and the numbered models take them.
+--- @param tag string The point's tag, such as register1.
+--- @param value number
+--- @return Deferred<ControlByWebState, ControlByWebFailure> state The module's state after it.
+function Api:write(tag, value)
+  log:debug("Setting %s to %s", tag, value)
+  return self:_state(string.format("%s=%s", tag, tostring_return_period(value)))
 end
 
 return Api

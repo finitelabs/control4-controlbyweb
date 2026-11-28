@@ -218,7 +218,10 @@ class Device:
             if m and tag in self.values and raw in ("0", "1"):
                 self.set_value(tag, raw)
                 continue
-            if re.fullmatch(r"(register|count|onTime|totalOnTime)\d+", tag) and tag in self.values:
+            if (
+                re.fullmatch(r"(register|count|onTime|totalOnTime|analogOutput)\d+", tag)
+                and tag in self.values
+            ):
                 if number(raw) is not None:
                     self.set_value(tag, raw)
         # A pulse time with no command for its relay waits for that relay's next pulse.

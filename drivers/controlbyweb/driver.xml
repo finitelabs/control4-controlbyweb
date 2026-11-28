@@ -175,6 +175,108 @@
       </action>
       <!-- #endif -->
     </actions>
+    <!-- Each list holds the points the module last reported (GCPL.<command>); a Seconds left
+         blank pulses for the module's own pulse time. -->
+    <commands>
+      <command>
+        <name>Set Relay</name>
+        <description>Set NAME PARAM1 PARAM2</description>
+        <params>
+          <param>
+            <name>Relay</name>
+            <type>DYNAMIC_LIST</type>
+          </param>
+          <param>
+            <name>State</name>
+            <type>LIST</type>
+            <items>
+              <item>On</item>
+              <item>Off</item>
+            </items>
+          </param>
+        </params>
+      </command>
+      <command>
+        <name>Pulse Relay</name>
+        <description>Pulse NAME PARAM1 for PARAM2 seconds</description>
+        <params>
+          <param>
+            <name>Relay</name>
+            <type>DYNAMIC_LIST</type>
+          </param>
+          <param>
+            <name>Seconds</name>
+            <type>STRING</type>
+          </param>
+        </params>
+      </command>
+      <command>
+        <name>Toggle Relay</name>
+        <description>Toggle NAME PARAM1</description>
+        <params>
+          <param>
+            <name>Relay</name>
+            <type>DYNAMIC_LIST</type>
+          </param>
+        </params>
+      </command>
+      <command>
+        <name>Pulse Relay If Off</name>
+        <description>Pulse NAME PARAM1 for PARAM2 seconds if it is off</description>
+        <params>
+          <param>
+            <name>Relay</name>
+            <type>DYNAMIC_LIST</type>
+          </param>
+          <param>
+            <name>Seconds</name>
+            <type>STRING</type>
+          </param>
+        </params>
+      </command>
+      <command>
+        <name>Set Register</name>
+        <description>Set NAME PARAM1 to PARAM2</description>
+        <params>
+          <param>
+            <name>Register</name>
+            <type>DYNAMIC_LIST</type>
+          </param>
+          <param>
+            <name>Value</name>
+            <type>STRING</type>
+          </param>
+        </params>
+      </command>
+      <command>
+        <name>Set Counter</name>
+        <description>Set NAME PARAM1 to PARAM2</description>
+        <params>
+          <param>
+            <name>Counter</name>
+            <type>DYNAMIC_LIST</type>
+          </param>
+          <param>
+            <name>Value</name>
+            <type>STRING</type>
+          </param>
+        </params>
+      </command>
+      <command>
+        <name>Set Analog Output</name>
+        <description>Set NAME PARAM1 to PARAM2</description>
+        <params>
+          <param>
+            <name>Output</name>
+            <type>DYNAMIC_LIST</type>
+          </param>
+          <param>
+            <name>Value</name>
+            <type>STRING</type>
+          </param>
+        </params>
+      </command>
+    </commands>
   </config>
   <capabilities/>
   <proxies/>
