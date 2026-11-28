@@ -205,8 +205,12 @@ Displays the state of the connection:
 
 - `Connected`: the module answers.
 - `Connecting`: the driver is reaching the module.
-- `Module not responding`: the module does not answer at the IP Address.
+- `Module not responding`: the module does not answer at the IP Address. With
+  Use HTTPS On, check that HTTPS is turned on in the module's settings.
 - `Wrong username or password`: the module refused the Username and Password.
+- `No secure connection to the module`: with Use HTTPS On, the module answered
+  but its certificate or secure connection failed. Set Use HTTPS to Off if it
+  keeps failing.
 - `The module reports no relays, inputs or sensors`: the module answers, but
   with nothing the driver shows. The driver keeps its connections and variables
   until the module reports them again.
@@ -268,6 +272,13 @@ address is removed.
 ##### IP Address
 
 The module's address on the network.
+
+##### Use HTTPS \[ **_Off_** | On \]
+
+When On, the driver reaches the module over a secure connection, so its login
+and readings are encrypted on the network. Default is `Off`. The module must
+have HTTPS turned on in its own settings. The driver does not check the module's
+certificate, since a module's certificate is not issued by a public authority.
 
 ##### Username
 

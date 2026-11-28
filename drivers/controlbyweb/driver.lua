@@ -375,6 +375,8 @@ local function onFailure(failure)
   end
   if failure.unauthorized then
     setStatus("Wrong username or password")
+  elseif failure.secure then
+    setStatus("No secure connection to the module")
   elseif failure.empty then
     setStatus("The module reports no relays, inputs or sensors")
   else
@@ -437,7 +439,12 @@ local function connect()
   gNotified = {}
   gNames = {}
   gState = {}
-  api:configure(Properties["IP Address"], Properties["Username"], Properties["Password"])
+  api:configure(
+    Properties["IP Address"],
+    Properties["Username"],
+    Properties["Password"],
+    Properties["Use HTTPS"] == "On"
+  )
   if not gInitialized then
     return
   end
@@ -817,6 +824,11 @@ end
 
 function OPC.IP_Address(propertyValue)
   log:trace("OPC.IP_Address(%s)", propertyValue)
+  connect()
+end
+
+function OPC.Use_HTTPS(propertyValue)
+  log:trace("OPC.Use_HTTPS(%s)", propertyValue)
   connect()
 end
 

@@ -118,6 +118,16 @@
         <description>The module's address on the network.</description>
       </property>
       <property>
+        <name>Use HTTPS</name>
+        <type>LIST</type>
+        <default>Off</default>
+        <items>
+          <item>Off</item>
+          <item>On</item>
+        </items>
+        <description>Reach the module over a secure connection.</description>
+      </property>
+      <property>
         <name>Username</name>
         <type>STRING</type>
         <default>admin</default>

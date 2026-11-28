@@ -1,4 +1,4 @@
--- Talks to one ControlByWeb module over its HTTP interface. Every read and command is a GET of
+-- Talks to one ControlByWeb module over its HTTP or HTTPS interface. Every read and command is a GET of
 -- state.xml, which answers with the module's state, so a command's answer is shown as a poll's
 -- is. The username and password go in an Authorization header, never in the address.
 
@@ -15,6 +15,7 @@ require("lib.utils")
 --- @field error string What went wrong, for the log.
 --- @field unauthorized boolean? The module refused the username and password.
 --- @field stale boolean? The answer came for the module as it was set before the last configure.
+--- @field secure boolean? The secure connection to the module could not be made.
 --- @field empty boolean? The module answered with a state page that has no point the driver shows.
 
 --- @class ControlByWebHandlers
@@ -23,6 +24,7 @@ require("lib.utils")
 
 --- @class ControlByWebApi
 --- @field _host string? The module's address.
+--- @field _https boolean Whether requests go over HTTPS.
 --- @field _authorization string? The Authorization header, when a username or password is set.
 --- @field _handlers ControlByWebHandlers?
 --- @field _generation integer Counts configures, so an answer for an earlier one is dropped.
@@ -41,7 +43,7 @@ local STATE_PATH = "/state.xml?showUnits=1"
 
 --- @return ControlByWebApi api
 function Api:new()
-  return setmetatable({ _generation = 0, _polling = false, _sent = 0, _shown = 0 }, self)
+  return setmetatable({ _generation = 0, _polling = false, _sent = 0, _shown = 0, _https = false }, self)
 end
 
 --- Sets what receives the states the module answers with and the requests it does not answer.
@@ -50,14 +52,16 @@ function Api:setHandlers(handlers)
   self._handlers = handlers
 end
 
---- Sets the module's address and login, and drops every answer still to come. A blank address
---- leaves the module unset.
+--- Sets the module's address, login and scheme, and drops every answer still to come. A blank
+--- address leaves the module unset.
 --- @param host string?
 --- @param username string?
 --- @param password string?
-function Api:configure(host, username, password)
+--- @param https boolean? Whether to reach the module over HTTPS.
+function Api:configure(host, username, password, https)
   host = tostring(host or ""):gsub("^%s+", ""):gsub("%s+$", "")
   self._host = host ~= "" and host or nil
+  self._https = https == true
   if IsEmpty(username) and IsEmpty(password) then
     self._authorization = nil
   else
@@ -82,15 +86,26 @@ function Api:_get(path)
   end
   local generation = self._generation
   local headers = self._authorization and { Authorization = self._authorization } or nil
-  return http:get("http://" .. self._host .. path, headers, { timeout = TIMEOUT }):next(function(response)
+  local options = { timeout = TIMEOUT }
+  if self._https then
+    -- A module serves its own self-signed certificate, which no authority can vouch for
+    options.ssl_verify_host = false
+    options.ssl_verify_peer = false
+  end
+  local url = (self._https and "https://" or "http://") .. self._host .. path
+  return http:get(url, headers, options):next(function(response)
     if generation ~= self._generation then
       return reject({ error = "the module was set again", stale = true })
     end
     return response.body
   end, function(failure)
+    local text = Select(failure, "error") or tostring(failure)
+    -- Only the controller's reason, after lib.http's "failed;": the text before it holds the address
+    local reason = text:match(" failed[^;]*;(.*)$") or ""
     return reject({
-      error = Select(failure, "error") or tostring(failure),
+      error = text,
       unauthorized = Select(failure, "code") == 401,
+      secure = self._https and (reason:find("SSL", 1, true) or reason:find("TLS", 1, true)) ~= nil or nil,
       stale = generation ~= self._generation or nil,
     })
   end)

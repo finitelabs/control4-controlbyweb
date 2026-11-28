@@ -282,6 +282,73 @@ do
   T.eq("with no login header", Select(module.requests[1], "headers", "Authorization"), nil)
 end
 
+T.section("Use HTTPS")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(IP)
+  T.eq("is Off by default, so the module is read over HTTP", module.requests[1].scheme, "http")
+
+  module.httpOff = true
+  module.requests = {}
+  UpdateProperty("Use HTTPS", "On", true)
+  CBW.clock.run(3000)
+  T.eq("On reads the module over HTTPS", Properties["Driver Status"], "Connected")
+  local schemes = {}
+  for _, request in ipairs(module.requests) do
+    schemes[request.scheme] = true
+  end
+  T.eq("for every request", schemes, { https = true })
+  T.eq(
+    "accepting the module's own certificate",
+    { module.requests[1].options.ssl_verify_peer, module.requests[1].options.ssl_verify_host },
+    { false, false }
+  )
+
+  module.requests = {}
+  send("Relay 1", "ON")
+  T.eq("a command goes over HTTPS too", module.requests[#module.requests].scheme, "https")
+
+  UpdateProperty("Use HTTPS", "Off", true)
+  T.eq("Off again reads over HTTP", module.requests[#module.requests].scheme, "http")
+  T.eq("which a module with HTTP off doesn't answer", Properties["Driver Status"], "Module not responding")
+end
+
+T.section("A secure connection the module doesn't complete")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  module.tlsBroken = true
+  local _, _, output = T.capture(function()
+    CBW.load({ ["IP Address"] = "192.0.2.10", ["Use HTTPS"] = "On", ["Log Mode"] = "Print" })
+    CBW.clock.run(9000)
+  end)
+  T.eq("says so", Properties["Driver Status"], "No secure connection to the module")
+  local _, count = output:gsub("did not answer", "")
+  T.eq("and logs it once", count, 1)
+  module.tlsBroken = false
+  CBW.clock.run(3000)
+  T.eq("connects once the module completes it", Properties["Driver Status"], "Connected")
+end
+
+T.section("A timeout from a host whose name holds SSL")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  module.timeoutError = "HTTP GET request to https://CBW-SSL.local/state.xml failed; Operation timed out"
+  CBW.load({ ["IP Address"] = "CBW-SSL.local", ["Use HTTPS"] = "On" })
+  T.eq("is a module not responding", Properties["Driver Status"], "Module not responding")
+end
+
+T.section("An SSL error over HTTP")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  module.timeoutError = "HTTP GET request failed; SSL connect error"
+  CBW.load(IP)
+  T.eq("is a module not responding", Properties["Driver Status"], "Module not responding")
+end
+
 T.section("A module that stops answering")
 do
   CBW.fresh()
