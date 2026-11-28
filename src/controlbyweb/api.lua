@@ -1,0 +1,219 @@
+-- Talks to one ControlByWeb module over its HTTP interface. Every read and command is a GET of
+-- state.xml, which answers with the module's state, so a command's answer is shown as a poll's
+-- is. The username and password go in an Authorization header, never in the address.
+
+local JSON = require("JSON")
+
+local http = require("lib.http")
+local log = require("lib.logging")
+local points = require("controlbyweb.points")
+
+require("drivers-common-public.global.lib")
+require("lib.utils")
+
+--- @class ControlByWebFailure
+--- @field error string What went wrong, for the log.
+--- @field unauthorized boolean? The module refused the username and password.
+--- @field stale boolean? The answer came for the module as it was set before the last configure.
+
+--- @class ControlByWebHandlers
+--- @field onState fun(state: ControlByWebState) A state the module answered with.
+--- @field onFailure fun(failure: ControlByWebFailure) A state read or command the module did not answer.
+
+--- @class ControlByWebApi
+--- @field _host string? The module's address.
+--- @field _authorization string? The Authorization header, when a username or password is set.
+--- @field _handlers ControlByWebHandlers
+--- @field _generation integer Counts configures, so an answer for an earlier one is dropped.
+--- @field _polling boolean Whether a poll waits for its answer.
+--- @field _sent integer Counts state reads and commands sent.
+--- @field _shown integer The count of the latest one whose answer was shown.
+local Api = {}
+Api.__index = Api
+
+--- Seconds a request may take. A module on the local network answers in well under one.
+local TIMEOUT = 5
+
+--- The state page with each reading's unit, as the 400 Series and numbered models both serve it.
+local STATE_PATH = "/state.xml?showUnits=1"
+
+--- @param handlers ControlByWebHandlers
+--- @return ControlByWebApi api
+function Api:new(handlers)
+  return setmetatable({ _handlers = handlers, _generation = 0, _polling = false, _sent = 0, _shown = 0 }, self)
+end
+
+--- Sets the module's address and login, and drops every answer still to come. A blank address
+--- leaves the module unset.
+--- @param host string?
+--- @param username string?
+--- @param password string?
+function Api:configure(host, username, password)
+  host = tostring(host or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  self._host = host ~= "" and host or nil
+  if IsEmpty(username) and IsEmpty(password) then
+    self._authorization = nil
+  else
+    self._authorization = "Basic " .. C4:Base64Encode((username or "") .. ":" .. (password or ""))
+  end
+  self._generation = self._generation + 1
+  self._polling = false
+end
+
+--- @return boolean configured True once the module's address is set.
+function Api:isConfigured()
+  return self._host ~= nil
+end
+
+--- GETs a path from the module. An answer for an earlier configure rejects as stale.
+--- @param path string
+--- @return Deferred<string, ControlByWebFailure> body
+function Api:_get(path)
+  if not self:isConfigured() then
+    return reject({ error = "no IP Address is set" })
+  end
+  local generation = self._generation
+  local headers = self._authorization and { Authorization = self._authorization } or nil
+  return http:get("http://" .. self._host .. path, headers, { timeout = TIMEOUT }):next(function(response)
+    if generation ~= self._generation then
+      return reject({ error = "the module was set again", stale = true })
+    end
+    return response.body
+  end, function(failure)
+    return reject({
+      error = Select(failure, "error") or tostring(failure),
+      unauthorized = Select(failure, "code") == 401,
+      stale = generation ~= self._generation or nil,
+    })
+  end)
+end
+
+--- The datavalues of an XML page, or nil for a page that is not one: a module answers a page it
+--- does not have with its web page.
+--- @param body string
+--- @return table<string, any>? datavalues
+local function datavalues(body)
+  local ok, parsed = pcall(ParseXml, body)
+  local values = ok and Select(parsed, "datavalues") or nil
+  return type(values) == "table" and values or nil
+end
+
+--- Reads the state page, with a command's query when given, and hands what the module answers to
+--- the handlers. An answer to a request sent before one already shown is not shown: a poll
+--- answered after a command would show the state from before it.
+--- @param query string?
+--- @return Deferred<ControlByWebState, ControlByWebFailure> state
+function Api:_state(query)
+  self._sent = self._sent + 1
+  local sent = self._sent
+  return self
+    :_get(STATE_PATH .. (query and ("&" .. query) or ""))
+    :next(function(body)
+      local values = datavalues(body)
+      if values == nil then
+        return reject({ error = "the module did not answer with its state" })
+      end
+      local state = points.parse(values)
+      if sent > self._shown then
+        self._shown = sent
+        self._handlers.onState(state)
+      end
+      return state
+    end)
+    :next(nil, function(failure)
+      if type(failure) ~= "table" then
+        failure = { error = tostring(failure) }
+      end
+      if not failure.stale then
+        self._handlers.onFailure(failure)
+      end
+      return reject(failure)
+    end)
+end
+
+--- Reads the module's state, unless a read is still waiting for its answer.
+function Api:poll()
+  if self._polling or not self:isConfigured() then
+    return
+  end
+  local generation = self._generation
+  self._polling = true
+  local function done()
+    if generation == self._generation then
+      self._polling = false
+    end
+  end
+  self:_state():next(done, done)
+end
+
+--- Reads how often the module asks to be polled, from state.json on the 400 Series. Resolves nil
+--- for a module that does not say.
+--- @return Deferred<number?, ControlByWebFailure> seconds
+function Api:readRefresh()
+  return self:_get("/state.json"):next(function(body)
+    local ok, decoded = pcall(JSON.decode, JSON, body)
+    local seconds = ok and tonumber_expect_period(Select(decoded, "minRecRefresh")) or nil
+    return seconds ~= nil and seconds > 0 and seconds or nil
+  end)
+end
+
+--- Reads the module's model, serial number and firmware from diagnostics.xml. Resolves an empty
+--- table for a module without the page.
+--- @return Deferred<table<string, any>, ControlByWebFailure> diagnostics
+function Api:readDiagnostics()
+  return self:_get("/diagnostics.xml"):next(function(body)
+    return datavalues(body) or {}
+  end)
+end
+
+--- The query that sets a relay or digital I/O. Relays take relayNState on every model;
+--- digital I/O takes digitalION.
+--- @param kind ControlByWebPointKind
+--- @param index string
+--- @param value string
+--- @return string query
+local function command(kind, index, value)
+  if kind == points.Kind.DIGITAL_IO then
+    return string.format("digitalIO%s=%s", index, value)
+  end
+  return string.format("relay%sState=%s", index, value)
+end
+
+--- Turns a relay or digital I/O on or off.
+--- @param kind ControlByWebPointKind
+--- @param index string
+--- @param on boolean
+--- @return Deferred<ControlByWebState, ControlByWebFailure> state The module's state after it.
+function Api:set(kind, index, on)
+  log:debug("Setting %s%s %s", kind, index, on and "on" or "off")
+  return self:_state(command(kind, index, on and "1" or "0"))
+end
+
+--- Toggles a relay. The 400 Series toggles it itself; an older model is sent the opposite of
+--- the state last read.
+--- @param index string
+--- @param dialect ControlByWebDialect?
+--- @param on boolean The relay's state last read.
+--- @return Deferred<ControlByWebState, ControlByWebFailure> state The module's state after it.
+function Api:toggle(index, dialect, on)
+  log:debug("Toggling relay%s", index)
+  local value = dialect == points.Dialect.SERIES_400 and "5" or (on and "0" or "1")
+  return self:_state(command(points.Kind.RELAY, index, value))
+end
+
+--- Pulses a relay: on, then off after `seconds`, or after the module's own pulse time without
+--- one. The pulse time goes ahead of the command, as the module applies it to the pulse that
+--- follows it.
+--- @param index string
+--- @param seconds number?
+--- @return Deferred<ControlByWebState, ControlByWebFailure> state The module's state after it.
+function Api:pulse(index, seconds)
+  log:debug("Pulsing relay%s for %s", index, seconds or "the module's pulse time")
+  local query = command(points.Kind.RELAY, index, "2")
+  if seconds ~= nil and seconds > 0 then
+    query = string.format("pulseTime%s=%s&%s", index, tostring_return_period(seconds), query)
+  end
+  return self:_state(query)
+end
+
+return Api
