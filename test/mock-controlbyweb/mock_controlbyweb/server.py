@@ -150,6 +150,12 @@ class Instance:
                 if len(parts) < 2:
                     writer.write(response(400))
                     break
+                try:
+                    length = int(headers.get("content-length") or 0)
+                    if length > 0:
+                        await reader.readexactly(length)
+                except (ValueError, asyncio.IncompleteReadError, ConnectionError):
+                    break
                 reply, close = self.handle(parts[0], parts[1], headers)
                 writer.write(reply)
                 await writer.drain()

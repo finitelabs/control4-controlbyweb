@@ -69,3 +69,16 @@ async def test_down_holds_requests_open_without_answering(mock):
     assert await asyncio.wait_for(reader.read(1), 1.0) == b""
     writer.close()
     assert (await get(inst, "/state.xml")).status == 200
+
+
+async def test_a_request_body_does_not_desync_keep_alive(mock):
+    inst = await mock("x410-e")
+    reader, writer = await asyncio.open_connection("127.0.0.1", inst.port)
+    writer.write(b"POST /state.xml HTTP/1.1\r\nContent-Length: 5\r\n\r\nhello")
+    writer.write(b"GET /state.xml HTTP/1.1\r\nHost: module\r\n\r\n")
+    await writer.drain()
+    data = b""
+    while data.count(b"HTTP/1.1 200") < 2:
+        data += await asyncio.wait_for(reader.read(65536), 1.0)
+    assert b"<relay1>" in data
+    writer.close()
