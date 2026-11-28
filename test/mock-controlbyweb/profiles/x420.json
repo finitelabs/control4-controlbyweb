@@ -1,0 +1,22 @@
+{
+  "model": "X-420",
+  "api": "400",
+  "firmware": "3.13.8.0",
+  "serial": "00:0C:C8:A1:00:06",
+  "min_rec_refresh": 3,
+  "pulse_duration": 1.0,
+  "io": [
+    ["digitalIO1", "0"],
+    ["digitalIO2", "0"],
+    ["digitalIO3", "1"],
+    ["digitalIO4", "0"],
+    ["frequencyInput", "0.00"],
+    ["vin", "24.1"],
+    ["utcTime", null],
+    ["timezoneOffset", "-25200"]
+  ],
+  "names": {},
+  "units": {
+    "vin": "V"
+  }
+}

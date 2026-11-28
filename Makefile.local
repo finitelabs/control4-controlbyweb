@@ -1,0 +1,41 @@
+# Kept out of Makefile so `copier update` cannot clobber these.
+
+# ─── Mock ControlByWeb modules (test/mock-controlbyweb) ───────────────────────
+
+MOCK_DIR    := test/mock-controlbyweb
+MOCK_VENV   := $(MOCK_DIR)/.venv
+MOCK_PY     := $(MOCK_VENV)/bin/python3
+MOCK_STAMP  := $(MOCK_VENV)/.requirements-installed
+MOCK_CONFIG ?= instances/all.json
+MOCK_ARGS   ?=
+
+$(MOCK_STAMP): $(MOCK_DIR)/requirements.txt
+	@test -x $(MOCK_PY) || python3 -m venv $(MOCK_VENV)
+	$(MOCK_PY) -m pip install --quiet pip-tools
+	cd $(MOCK_DIR) && .venv/bin/pip-sync requirements.txt
+	@touch $@
+
+.PHONY: mock-controlbyweb-deps mock-controlbyweb test-mock-controlbyweb \
+	fmt-mock-controlbyweb check-mock-controlbyweb-fmt
+
+mock-controlbyweb-deps: ## Recompile the mock's requirements.txt (UPGRADE=1 to upgrade)
+	@test -x $(MOCK_PY) || python3 -m venv $(MOCK_VENV)
+	$(MOCK_PY) -m pip install --quiet pip-tools
+	cd $(MOCK_DIR) && .venv/bin/pip-compile --quiet --no-strip-extras \
+		$(if $(UPGRADE),--upgrade,) requirements.in
+
+mock-controlbyweb: $(MOCK_STAMP) ## Run mock ControlByWeb modules (MOCK_CONFIG=, MOCK_ARGS=)
+	cd $(MOCK_DIR) && .venv/bin/python3 -m mock_controlbyweb --config $(MOCK_CONFIG) $(MOCK_ARGS)
+
+test-mock-controlbyweb: $(MOCK_STAMP) ## Run the mock's own tests
+	cd $(MOCK_DIR) && .venv/bin/python3 -m pytest -q
+
+# Formatter settings stay here, not in a config file.
+MOCK_BLACK := $(MOCK_VENV)/bin/black --line-length 100
+MOCK_PY_FILES := $(MOCK_DIR)/mock_controlbyweb $(MOCK_DIR)/tests
+
+fmt-mock-controlbyweb: $(MOCK_STAMP) ## Format the mock's Python
+	$(MOCK_BLACK) $(MOCK_PY_FILES)
+
+check-mock-controlbyweb-fmt: $(MOCK_STAMP) ## Assert the mock's Python is formatted
+	$(MOCK_BLACK) --check $(MOCK_PY_FILES)

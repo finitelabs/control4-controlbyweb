@@ -1,0 +1,64 @@
+{
+  "host": "0.0.0.0",
+  "instances": [
+    {
+      "port": 18180,
+      "profile": "x410-e"
+    },
+    {
+      "port": 18181,
+      "profile": "x401"
+    },
+    {
+      "port": 18182,
+      "profile": "x405"
+    },
+    {
+      "port": 18183,
+      "profile": "x412"
+    },
+    {
+      "port": 18184,
+      "profile": "x418"
+    },
+    {
+      "port": 18185,
+      "profile": "x420"
+    },
+    {
+      "port": 18186,
+      "profile": "x400-expansion"
+    },
+    {
+      "port": 18187,
+      "profile": "webrelay-400"
+    },
+    {
+      "port": 18188,
+      "profile": "xw-210-i"
+    },
+    {
+      "port": 18189,
+      "profile": "webrelay-10"
+    },
+    {
+      "port": 18190,
+      "profile": "webrelay-original"
+    },
+    {
+      "port": 18191,
+      "profile": "x410-e",
+      "password": "webrelay",
+      "https_port": 18443
+    },
+    {
+      "port": 18192,
+      "profile": "x410-e",
+      "remote": {
+        "connection_string": "[id]:mock-x410",
+        "interval_s": 60,
+        "on_change": true
+      }
+    }
+  ]
+}

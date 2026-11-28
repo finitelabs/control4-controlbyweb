@@ -1,0 +1,27 @@
+{
+  "model": "X-405",
+  "api": "400",
+  "firmware": "3.13.8.0",
+  "serial": "00:0C:C8:A1:00:03",
+  "min_rec_refresh": 3,
+  "pulse_duration": 1.0,
+  "io": [
+    ["oneWireSensor1", "68.4"],
+    ["oneWireSensor2", "41.5"],
+    ["oneWireSensor3", "20.2"],
+    ["oneWireSensor4", "x.x"],
+    ["vin", "24.1"],
+    ["utcTime", null],
+    ["timezoneOffset", "-25200"]
+  ],
+  "names": {
+    "oneWireSensor2": "serverRoomHumidity"
+  },
+  "units": {
+    "vin": "V",
+    "oneWireSensor1": "F",
+    "oneWireSensor2": "%",
+    "oneWireSensor3": "C",
+    "oneWireSensor4": "F"
+  }
+}

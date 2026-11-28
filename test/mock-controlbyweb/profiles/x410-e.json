@@ -1,0 +1,31 @@
+{
+  "model": "X-410-E",
+  "api": "400",
+  "firmware": "3.06",
+  "serial": "00:0C:C8:A1:00:01",
+  "min_rec_refresh": 3,
+  "pulse_duration": 1.0,
+  "io": [
+    ["digitalInput1", "0"],
+    ["digitalInput2", "0"],
+    ["digitalInput3", "0"],
+    ["digitalInput4", "1"],
+    ["relay1", "0"],
+    ["relay2", "0"],
+    ["relay3", "0"],
+    ["relay4", "0"],
+    ["register1", "0"],
+    ["oneWireSensor1", "71.6"],
+    ["vin", "1.9"],
+    ["utcTime", null],
+    ["timezoneOffset", "-25200"]
+  ],
+  "names": {
+    "digitalInput4": "doorContact",
+    "oneWireSensor1": "atticTemp"
+  },
+  "units": {
+    "vin": "V",
+    "oneWireSensor1": "F"
+  }
+}

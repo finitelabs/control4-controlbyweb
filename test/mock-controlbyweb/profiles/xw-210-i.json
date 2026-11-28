@@ -1,0 +1,27 @@
+{
+  "model": "XW-210-I",
+  "api": "numbered",
+  "firmware": "",
+  "pulse_duration": 1.5,
+  "diagnostics_xml": false,
+  "io": [
+    ["input1state", "0"],
+    ["relay1state", "0"],
+    ["units", "F"],
+    ["sensor1", "70.1"],
+    ["sensor2", "x.x"],
+    ["sensor3", "x.x"],
+    ["sensor4", "x.x"],
+    ["s1Alrm", "0"],
+    ["s2Alrm", "0"],
+    ["s3Alrm", "0"],
+    ["s4Alrm", "0"],
+    ["count1", "23"],
+    ["register1", "0.00"],
+    ["register2", "0.00"],
+    ["register3", "0.00"],
+    ["register4", "0.00"],
+    ["vin", "9.577"],
+    ["time", null]
+  ]
+}
