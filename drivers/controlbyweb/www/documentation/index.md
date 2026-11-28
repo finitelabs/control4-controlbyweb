@@ -165,24 +165,33 @@ the Lua output window.
 
 ## Instant updates from a 400 Series module
 
-The driver reads the module every few seconds. A 400 Series module can also tell
-the driver of each change the moment it happens, through its Remote Services
-setting. In the module's own setup pages:
+The driver reads the module every few seconds. A 400 Series module can also send
+each change the moment it happens, through its Remote Services setting.
 
-1. Turn on Remote Services.
+1. Set [`Connection Mode`](#connection-mode--poll--push-) to `Push`.
+   [`Push Status`](#push-status-read-only) then shows the address and port to
+   enter on the module.
 
-1. Set the server to the Control4 controller's address, and the port to the
-   driver's [`Push Port`](#push-port).
+1. On the module's setup pages, open General Settings, then Advanced Network
+   Settings, and find Remote Services.
 
-1. Add a task that sends the device state to the remote service whenever an
-   input or relay changes.
+1. Set Enable to Yes and Version to 1. Enter the address from Push Status in
+   Server Name/IP Address and its port in Server Port. Leave Connection String
+   blank.
 
-[`Push Status`](#push-status-read-only) shows
-`Receiving changes from the module` once the module connects. The driver then
-reads the module less often, and still reads it in case a change is missed. Each
-module needs its own Push Port, and the driver takes changes only from the
-module at its IP Address, so [`IP Address`](#ip-address) must be the module's
-numeric address, not a name.
+1. Set Connection Interval, from 1 to 60 minutes. The module sends its state at
+   that interval, and a shorter one reconnects sooner after the link drops.
+   Press Submit.
+
+1. On the Control/Logic tab, add a conditional task for the inputs and relays to
+   watch, with the action Send Device State to Remote Service, so each change is
+   sent at once.
+
+Push Status shows `Receiving changes from the module` once the module connects.
+The driver then reads the module less often, and still reads it in case a change
+is missed. Each module needs its own Push Port, and the driver takes changes
+only from the module at its IP Address, so [`IP Address`](#ip-address) must be
+the module's numeric address, not a name.
 
 ## Updating from the earlier ControlByWeb driver
 
@@ -302,26 +311,32 @@ for a module without a login.
 The module's password. Default is `webrelay`. The driver sends it in a request
 header, never in the address.
 
+##### Connection Mode \[ **_Poll_** | Push \]
+
+`Poll` reads the module every few seconds. `Push` also takes each change a 400
+Series module sends. See
+[Instant updates from a 400 Series module](#instant-updates-from-a-400-series-module).
+
 ##### Push Port
 
-The port the driver listens on for a 400 Series module's changes. Default is
-`9100`. Set it to `0` to stop listening. See
-[Instant updates from a 400 Series module](#instant-updates-from-a-400-series-module).
+The port the driver listens on for the module's changes, shown in `Push` mode.
+Default is `9100`.
 
 ##### Push Status (read-only)
 
 Whether the module sends its changes:
 
+- `Set the module's Remote Services to <address> port <port>`: the driver
+  listens, and the module has not connected. Enter that address and port on the
+  module.
 - `Receiving changes from the module`: the module is connected and sends each
   change.
 - `Starting on port N`: the driver is opening the port.
-- `Waiting for the module on port N`: the driver listens and the module has not
-  connected.
 - `Port N is not available`: another driver uses the port. Set a different Push
   Port.
 - `Needs the module's numeric IP Address`: IP Address is a name. Set it to the
   module's numeric address.
-- `Off`: Push Port is `0`.
+- `Off`: Connection Mode is `Poll`.
 
 ##### Last Poll Time (read-only)
 

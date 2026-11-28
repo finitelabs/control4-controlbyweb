@@ -19,6 +19,8 @@ require("drivers-common-public.global.timer")
 
 JSON = require("JSON")
 
+local constants = require("constants")
+
 local log = require("lib.logging")
 local persist = require("lib.persist")
 local values = require("lib.values")
@@ -481,9 +483,13 @@ local function setPushStatus(status)
   UpdateProperty("Push Status", status)
 end
 
---- The Push Status while no module link is open.
+--- The Push Status while no module link is open: what to enter on the module.
 local function waitingStatus()
-  return string.format("Waiting for the module on port %d", gPushPort)
+  return string.format(
+    "Set the module's Remote Services to %s port %d",
+    tostring(C4:GetControllerNetworkAddress()),
+    gPushPort
+  )
 end
 
 --- Forgets the module's link, and polls at the module's rate again while it is connected.
@@ -533,17 +539,20 @@ local function stopPushServer()
   end
 end
 
---- Listens for the module's Remote Services link on the Push Port. It does not listen at 0, or
---- for a module named by host name, as a link is told from the address it comes from.
+--- Listens for the module's Remote Services link on the Push Port in Push mode. It does not
+--- listen in Poll mode, or for a module named by host name, as a link is told from the address
+--- it comes from.
 local function startPushServer()
   log:trace("startPushServer()")
+  local pushMode = Properties["Connection Mode"] == "Push"
+  C4:SetPropertyAttribs("Push Port", pushMode and constants.SHOW_PROPERTY or constants.HIDE_PROPERTY)
   local port = tointeger(Properties["Push Port"]) or 0
   local numeric = push.isNumeric(Properties["IP Address"])
-  if port >= 1 and numeric and port == gPushPort then
+  if pushMode and port >= 1 and numeric and port == gPushPort then
     return
   end
   stopPushServer()
-  if port < 1 then
+  if not pushMode or port < 1 then
     setPushStatus("Off")
     return
   end
@@ -1061,6 +1070,11 @@ end
 function OPC.Password()
   log:trace("OPC.Password()")
   connect()
+end
+
+function OPC.Connection_Mode(propertyValue)
+  log:trace("OPC.Connection_Mode(%s)", propertyValue)
+  startPushServer()
 end
 
 function OPC.Push_Port(propertyValue)

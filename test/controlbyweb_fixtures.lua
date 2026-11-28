@@ -297,6 +297,21 @@ function C4:ServerCloseClient(handle)
   M.server.closed[handle] = true
 end
 
+--- The controller's own address.
+M.CONTROLLER_ADDRESS = "192.0.2.1"
+
+function C4:GetControllerNetworkAddress()
+  return M.CONTROLLER_ADDRESS
+end
+
+--- Whether each property was last shown (true) or hidden (false) in Composer.
+--- @type table<string, boolean>
+M.shown = {}
+
+function C4:SetPropertyAttribs(name, attribs)
+  M.shown[name] = attribs == 0
+end
+
 local xml = assert(read(M.XML))
 F.answerConfig(xml)
 

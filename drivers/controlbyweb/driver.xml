@@ -131,12 +131,22 @@
         <description>The module's password.</description>
       </property>
       <property>
+        <name>Connection Mode</name>
+        <type>LIST</type>
+        <default>Poll</default>
+        <items>
+          <item>Poll</item>
+          <item>Push</item>
+        </items>
+        <description>Poll reads the module every few seconds. Push also takes each change a 400 Series module sends.</description>
+      </property>
+      <property>
         <name>Push Port</name>
         <type>RANGED_INTEGER</type>
-        <minimum>0</minimum>
+        <minimum>1</minimum>
         <maximum>65535</maximum>
         <default>9100</default>
-        <description>The port a 400 Series module's Remote Services sends its changes to. 0 turns it off.</description>
+        <description>The port the module's Remote Services sends its changes to.</description>
       </property>
       <property>
         <name>Push Status</name>

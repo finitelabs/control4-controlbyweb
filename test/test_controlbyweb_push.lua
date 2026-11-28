@@ -12,7 +12,18 @@ local T = require("testlib")
 local CBW = require("controlbyweb_fixtures")
 local push = require("controlbyweb.push")
 
-local IP = { ["IP Address"] = "192.0.2.10" }
+local IP = { ["IP Address"] = "192.0.2.10", ["Connection Mode"] = "Push" }
+
+--- What Push Status asks for while it waits for the module on port 9100.
+local WAITING = "Set the module's Remote Services to 192.0.2.1 port 9100"
+
+--- `props` in Push mode.
+--- @param props table
+--- @return table
+local function pushMode(props)
+  props["Connection Mode"] = "Push"
+  return props
+end
 local LINK = 7
 
 --- What a module sends on its link: its connection string, then its state page.
@@ -84,6 +95,17 @@ do
   T.falsy("nor a host name with a port", push.isNumeric("module.local:80"))
 end
 
+T.section("Poll, the default")
+do
+  CBW.fresh()
+  CBW.server.reset()
+  CBW.Module.new("x410-e")
+  CBW.load({ ["IP Address"] = "192.0.2.10" })
+  T.eq("listens on no port", CBW.server.ports, {})
+  T.eq("says push is off", Properties["Push Status"], "Off")
+  T.falsy("and hides the Push Port", CBW.shown["Push Port"])
+end
+
 T.section("Listening on the Push Port")
 do
   CBW.fresh()
@@ -93,7 +115,8 @@ do
   T.eq("it listens on 9100", CBW.server.ports, { 9100 })
   T.eq("starting", Properties["Push Status"], "Starting on port 9100")
   OnServerStatusChanged(9100, "ONLINE")
-  T.eq("then waits for the module", Properties["Push Status"], "Waiting for the module on port 9100")
+  T.eq("then names what to set on the module", Properties["Push Status"], WAITING)
+  T.truthy("and shows the Push Port", CBW.shown["Push Port"])
   OnServerStatusChanged(9100, "OFFLINE")
   T.eq("a port it can't take is said", Properties["Push Status"], "Port 9100 is not available")
 
@@ -106,13 +129,16 @@ do
   OnServerDataIn(LINK, "<datavalues><relay1>1</relay1></datavalues>", "192.0.2.10", "49152")
   T.eq("a link on the old port is not answered", CBW.server.sentTo(LINK), "")
 
-  Properties["Push Port"] = "0"
-  OnPropertyChanged("Push Port")
-  T.eq("0 stops listening on it", CBW.server.ports, { 9100, "destroyed 9100", 9200, "destroyed 9200" })
+  Properties["Connection Mode"] = "Poll"
+  OnPropertyChanged("Connection Mode")
+  T.eq("Poll stops listening on it", CBW.server.ports, { 9100, "destroyed 9100", 9200, "destroyed 9200" })
   T.eq("and says so", Properties["Push Status"], "Off")
+  T.falsy("and hides the Push Port", CBW.shown["Push Port"])
 
   Properties["Push Port"] = "9100"
-  OnPropertyChanged("Push Port")
+  Properties["Connection Mode"] = "Push"
+  OnPropertyChanged("Connection Mode")
+  T.truthy("Push shows the Push Port", CBW.shown["Push Port"])
   CBW.reload("update")
   T.eq("a driver going away stops listening", CBW.server.ports[#CBW.server.ports], "destroyed 9100")
 end
@@ -122,7 +148,7 @@ do
   CBW.fresh()
   CBW.server.reset()
   CBW.Module.new("x410-e")
-  CBW.load({ ["IP Address"] = "module.local" })
+  CBW.load(pushMode({ ["IP Address"] = "module.local" }))
   T.eq("is not listened for", CBW.server.ports, {})
   T.eq("and the status says why", Properties["Push Status"], "Needs the module's numeric IP Address")
   Properties["IP Address"] = "192.0.2.10"
@@ -165,7 +191,7 @@ do
   T.eq("it still polls, every 30 s", reads(module) - before, 1)
 
   OnServerConnectionStatusChanged(LINK, 9100, "OFFLINE")
-  T.eq("a closed link waits again", Properties["Push Status"], "Waiting for the module on port 9100")
+  T.eq("a closed link waits again", Properties["Push Status"], WAITING)
   before = reads(module)
   CBW.clock.run(9000)
   T.eq("and polls at the module's rate", reads(module) - before, 3)
@@ -188,7 +214,7 @@ end
 
 T.section("A link from another address")
 do
-  local module = listening({ ["IP Address"] = "192.0.2.10", ["Log Mode"] = "Print" })
+  local module = listening(pushMode({ ["IP Address"] = "192.0.2.10", ["Log Mode"] = "Print" }))
   local before = reads(module)
   local _, _, output = T.capture(function()
     linkAndSend(LINK, connectionAndState(module), "192.0.2.99")
@@ -199,7 +225,7 @@ do
   T.eq("reads nothing", reads(module), before)
   local _, warnings = output:gsub("Refusing a Remote Services link from 192.0.2.99", "")
   T.eq("is logged once", warnings, 1)
-  T.eq("and leaves the status", Properties["Push Status"], "Waiting for the module on port 9100")
+  T.eq("and leaves the status", Properties["Push Status"], WAITING)
 end
 
 T.section("A link before the driver has started")
@@ -214,7 +240,7 @@ do
     linkAndSend(LINK, connectionAndState(module), "192.0.2.99")
   end
   local _, _, output = T.capture(function()
-    CBW.load({ ["IP Address"] = "192.0.2.10", ["Log Mode"] = "Print" })
+    CBW.load(pushMode({ ["IP Address"] = "192.0.2.10", ["Log Mode"] = "Print" }))
   end)
   T.eq("comes on the port it listens on", port, 9100)
   T.eq("is not answered", CBW.server.sentTo(LINK), "")
@@ -246,7 +272,7 @@ end
 
 T.section("The module the IP Address names changes")
 do
-  local module = listening({ ["IP Address"] = "192.0.2.10:80" })
+  local module = listening(pushMode({ ["IP Address"] = "192.0.2.10:80" }))
   linkAndSend(LINK, connectionAndState(module))
   T.eq("a port on the IP Address still takes the module's link", CBW.server.sentTo(LINK), "ACK")
 
@@ -258,7 +284,7 @@ do
   Properties["IP Address"] = "192.0.2.20"
   OnPropertyChanged("IP Address")
   T.truthy("another module closes it", CBW.server.closed[LINK])
-  T.eq("and waits again", Properties["Push Status"], "Waiting for the module on port 9100")
+  T.eq("and waits again", Properties["Push Status"], WAITING)
 end
 
 T.finish()
