@@ -152,11 +152,8 @@ do
   OnServerDataIn(LINK, page .. page, "192.0.2.10", "49152")
   T.eq("two pages at once are answered twice", CBW.server.sentTo(LINK), "ACKACKACKACK")
 
-  OnServerDataIn(LINK, page:sub(1, 60), "192.0.2.10", "49152")
   CBW.clock.run(70000)
-  OnServerDataIn(LINK, page:sub(61), "192.0.2.10", "49152")
-  T.eq("a page left unfinished a minute is dropped", CBW.server.sentTo(LINK), "ACKACKACKACK")
-  T.falsy("and the module's quiet link stays open", CBW.server.closed[LINK])
+  T.falsy("the module's quiet link stays open", CBW.server.closed[LINK])
 end
 
 T.section("Polling while the module pushes")

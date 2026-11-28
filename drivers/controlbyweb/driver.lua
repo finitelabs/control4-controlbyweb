@@ -74,10 +74,10 @@ local POLL_TIMER = "Poll"
 --- How often a module that pushes its changes is still polled, in case a push is lost.
 local PUSH_POLL_MS = 30 * ONE_SECOND
 
---- How long a link other than the module's may send nothing, and a page may stay unfinished.
+--- How long a link other than the module's may send nothing before it is closed.
 local PUSH_IDLE_MS = ONE_MINUTE
 
---- How often idle links and unfinished pages are looked for.
+--- How often idle links are looked for.
 local PUSH_SWEEP_MS = 10 * ONE_SECOND
 
 --- How many links may be open on the Push Port; a new one closes the oldest.
@@ -105,7 +105,6 @@ local gPushPort = nil
 --- @class PushLink
 --- @field buffer string What it sent that is not yet a whole state page.
 --- @field seenAt number When it last sent anything, in C4:GetTime milliseconds.
---- @field partialAt number? When its unfinished page began.
 --- @field openedAt integer Its place in the order links opened.
 
 --- The links open on the Push Port, by handle.
@@ -508,19 +507,14 @@ local function closePushLink(handle)
   end
 end
 
---- Closes a link other than the module's that has sent nothing for PUSH_IDLE_MS, and drops a
---- page left unfinished that long. The module's own link may be quiet for its whole connection
---- interval.
+--- Closes a link other than the module's that has sent nothing for PUSH_IDLE_MS. The module's
+--- own link may be quiet for its whole connection interval.
 local function sweepPushLinks()
   local now = C4:GetTime()
   for handle, link in pairs(gPushLinks) do
     if handle ~= gPushLink and now - link.seenAt >= PUSH_IDLE_MS then
       log:debug("Closing a Remote Services link that sent nothing")
       closePushLink(handle)
-    elseif link.partialAt ~= nil and now - link.partialAt >= PUSH_IDLE_MS then
-      log:debug("Dropping a state page the module left unfinished")
-      link.buffer = ""
-      link.partialAt = nil
     end
   end
 end
@@ -923,15 +917,9 @@ function OnServerDataIn(nHandle, strData, strClientAddress)
     closePushLink(nHandle)
     return
   end
-  local now = C4:GetTime()
-  link.seenAt = now
+  link.seenAt = C4:GetTime()
   local pages, rest = push.pages(link.buffer .. tostring(strData or ""))
   link.buffer = rest
-  if rest == "" then
-    link.partialAt = nil
-  elseif pages > 0 or link.partialAt == nil then
-    link.partialAt = now
-  end
   if pages == 0 then
     return
   end
