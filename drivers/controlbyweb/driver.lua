@@ -1,7 +1,7 @@
 -- ControlByWeb I/O modules and WebRelays.
 --
 -- Polls the module's state page (src/controlbyweb/api.lua) and shows each point it reports
--- (src/controlbyweb/points.lua): a relay, input, digital I/O or temperature sensor as a
+-- (src/controlbyweb/points.lua): a relay, input, digital I/O, temperature or humidity sensor as a
 -- connection, and every reading as a variable. A relay or digital I/O connection takes the relay
 -- commands. It installs over the earlier ControlByWeb driver in place and keeps its connections,
 -- variables and settings; src/controlbyweb/earlier.lua converts the readings that driver saved.
@@ -129,12 +129,12 @@ end
 --- @param point ControlByWebPoint
 --- @param binding Binding
 local function notify(point, binding)
-  if point.class ~= "TEMPERATURE_VALUE" then
+  if point.class ~= "TEMPERATURE_VALUE" and point.class ~= "HUMIDITY_VALUE" then
     SendToProxy(binding.bindingId, point.text == "1" and "CLOSED" or "OPENED", {}, "NOTIFY")
     gNotified[point.key] = true
     return
   end
-  local scale = temperatureScale(point)
+  local scale = point.class == "HUMIDITY_VALUE" and "PERCENT" or temperatureScale(point)
   if scale == nil then
     return
   end
@@ -263,8 +263,20 @@ local function onState(state)
     local shown = {}
     for _, point in ipairs(state.points) do
       local binding
-      if point.key ~= nil then
-        local existed = bindings:getDynamicBinding(BINDING_NS, point.key) ~= nil
+      local existed = point.key ~= nil and bindings:getDynamicBinding(BINDING_NS, point.key) ~= nil
+      -- A humidity sensor, or one with a Humidity connection reading nothing, keeps a Temperature
+      -- connection only if a project already has one.
+      local humiditySensor = point.humidity ~= nil
+        or (
+          point.humidityKey ~= nil
+          and point.number == nil
+          and bindings:getDynamicBinding(BINDING_NS, point.humidityKey) ~= nil
+        )
+      if point.humidityKey ~= nil then
+        -- Kept while its sensor is reported, so a reading it misses does not remove it
+        abandoned[point.humidityKey] = nil
+      end
+      if point.key ~= nil and (existed or not humiditySensor) then
         binding = bindings:getOrAddDynamicBinding(BINDING_NS, point.key, "PROXY", true, point.connection, point.class)
         if binding == nil then
           log:error("No connection left for %s; the driver has run out of connection ids", point.connection)
@@ -278,7 +290,9 @@ local function onState(state)
       end
       if point.class == "TEMPERATURE_VALUE" and temperatureScale(point) == nil then
         -- Its variable and connection keep the last temperature
-        if gNotTemperature[point.key] ~= point.text then
+        if point.humidity ~= nil then
+          gNotTemperature[point.key] = nil
+        elseif gNotTemperature[point.key] ~= point.text then
           gNotTemperature[point.key] = point.text
           log:debug("%s reads %s, not a temperature", point.connection, point.text)
         end

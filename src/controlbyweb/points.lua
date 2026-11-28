@@ -2,7 +2,9 @@
 -- and output as one tag: relay1, digitalInput2 and oneWireSensor1 on the 400 Series, relay1state
 -- and input1state on the older numbered models, with sensor1temp or sensor1 for a temperature, and
 -- relaystate and inputstate on the original WebRelay. Every point keeps the connection key, variable
--- name and type the earlier ControlByWeb driver gave it, since projects refer to them.
+-- name and type the earlier ControlByWeb driver gave it, since projects refer to them. A sensor
+-- that reads humidity ("41.5 %" on the 400 Series, "H41.2" on the WebRelay-10) is also a humidity
+-- point of its own.
 
 require("drivers-common-public.global.lib")
 require("lib.utils")
@@ -34,6 +36,12 @@ M.Kind = {
   VOLTAGE = "vin",
   CLOCK = "utcTime",
   FREQUENCY_INPUT = "frequencyInput",
+  HUMIDITY = "humiditySensor",
+  SENSOR_ALARM = "sensorAlarm",
+  HIGH_TIME = "hightime",
+  EXTERNAL_VARIABLE = "extvar",
+  REBOOT_STATE = "rebootstate",
+  TOTAL_REBOOTS = "totalreboots",
 }
 
 --- @class ControlByWebKindInfo
@@ -67,11 +75,22 @@ local KINDS = {
   [M.Kind.VOLTAGE] = { variable = "Voltage Input", varType = "NUMBER" },
   [M.Kind.CLOCK] = { variable = "Onboard Timestamp", varType = "NUMBER" },
   [M.Kind.FREQUENCY_INPUT] = { variable = "Frequency Input", varType = "NUMBER" },
+  [M.Kind.HUMIDITY] = {
+    variable = "Humidity %s",
+    varType = "NUMBER",
+    class = "HUMIDITY_VALUE",
+    connection = "Humidity %s",
+  },
+  [M.Kind.SENSOR_ALARM] = { variable = "Sensor %s Alarm", varType = "BOOL" },
+  [M.Kind.HIGH_TIME] = { variable = "Input %s High Time", varType = "NUMBER" },
+  [M.Kind.EXTERNAL_VARIABLE] = { variable = "External Variable %s", varType = "NUMBER" },
+  [M.Kind.REBOOT_STATE] = { variable = "Reboot State", varType = "NUMBER" },
+  [M.Kind.TOTAL_REBOOTS] = { variable = "Total Reboots", varType = "NUMBER" },
 }
 
 --- Tag names that mean the same point as another kind.
 --- @type table<string, ControlByWebPointKind>
-local ALIASES = { input = M.Kind.INPUT, time = M.Kind.CLOCK }
+local ALIASES = { input = M.Kind.INPUT, time = M.Kind.CLOCK, an = M.Kind.ANALOG_INPUT }
 
 --- The original WebRelay's tags, each its model's only point of that kind.
 --- @type table<string, ControlByWebPointKind>
@@ -79,7 +98,13 @@ local ORIGINAL_TAGS = { relaystate = M.Kind.RELAY, inputstate = M.Kind.INPUT }
 
 --- Kinds a module reports with no number.
 --- @type table<ControlByWebPointKind, boolean>
-local SINGLE = { [M.Kind.VOLTAGE] = true, [M.Kind.CLOCK] = true, [M.Kind.FREQUENCY_INPUT] = true }
+local SINGLE = {
+  [M.Kind.VOLTAGE] = true,
+  [M.Kind.CLOCK] = true,
+  [M.Kind.FREQUENCY_INPUT] = true,
+  [M.Kind.REBOOT_STATE] = true,
+  [M.Kind.TOTAL_REBOOTS] = true,
+}
 
 --- Variables the driver keeps about the module itself, each mirrored by the property of its name.
 --- @type string[]
@@ -119,6 +144,8 @@ end
 --- @field key string? The connection key, for a point with a connection.
 --- @field class string? The connection class.
 --- @field connection string? The connection name.
+--- @field humidity number? A sensor's humidity, for a sensor that reads one.
+--- @field humidityKey string? The connection key of a sensor's humidity point, for every sensor.
 
 --- @class ControlByWebState
 --- @field dialect ControlByWebDialect Which form the module's tags and commands take.
@@ -145,6 +172,10 @@ local function nameAndIndex(tag)
   if index ~= nil then
     return M.Kind.SENSOR, index
   end
+  index = tag:match("^s(%d+)Alrm$")
+  if index ~= nil then
+    return M.Kind.SENSOR_ALARM, index
+  end
   local name, numbered = tag:match("^(%a+)(%d+)state$")
   if name ~= nil then
     return name, numbered
@@ -168,8 +199,16 @@ function M.point(tag, text, units)
     return nil
   end
   local number, unit = M.reading(text)
-  if kind == M.Kind.SENSOR and number ~= nil and unit == nil and not IsEmpty(units) then
-    unit = units
+  local humidity
+  if kind == M.Kind.SENSOR then
+    if unit == "%" then
+      humidity = number
+    elseif number == nil then
+      humidity = tonumber_expect_period(tostring(text):match("^%s*H([-+]?[%d.]+)%s*$"))
+    end
+    if humidity == nil and number ~= nil and unit == nil and not IsEmpty(units) then
+      unit = units
+    end
   end
   return {
     tag = tag,
@@ -183,6 +222,28 @@ function M.point(tag, text, units)
     key = info.class and (kind .. index) or nil,
     class = info.class,
     connection = info.connection and info.connection:format(index) or nil,
+    humidity = humidity,
+    humidityKey = kind == M.Kind.SENSOR and (M.Kind.HUMIDITY .. index) or nil,
+  }
+end
+
+--- A sensor's humidity as a point of its own.
+--- @param sensor ControlByWebPoint A sensor point that reads humidity.
+--- @return ControlByWebPoint point
+local function humidityPoint(sensor)
+  local info = KINDS[M.Kind.HUMIDITY]
+  return {
+    tag = sensor.tag,
+    kind = M.Kind.HUMIDITY,
+    index = sensor.index,
+    text = sensor.text,
+    number = sensor.humidity,
+    unit = "%",
+    variable = info.variable:format(sensor.index),
+    varType = info.varType,
+    key = sensor.humidityKey,
+    class = info.class,
+    connection = info.connection:format(sensor.index),
   }
 end
 
@@ -216,6 +277,9 @@ function M.parse(datavalues)
     local point = M.point(entry.tag, entry.text, units)
     if point ~= nil then
       table.insert(points, point)
+      if point.humidity ~= nil then
+        table.insert(points, humidityPoint(point))
+      end
     end
   end
   return { dialect = dialect, points = points }
