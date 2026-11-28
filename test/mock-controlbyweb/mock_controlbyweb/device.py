@@ -61,7 +61,6 @@ class Relay:
     def __init__(self, duration):
         self.duration = duration
         self.pulse_end = None
-        self.off_after_pulse = False
         self.pending = None  # a pulse time sent after the command or alone waits for the next pulse
 
 
@@ -122,7 +121,6 @@ class Device:
         for tag, relay in self.relays.items():
             if relay.pulse_end is not None and now >= relay.pulse_end:
                 relay.pulse_end = None
-                relay.off_after_pulse = False
                 self.set_value(tag, "0")
 
     def set_value(self, tag, value):
@@ -266,7 +264,6 @@ class Device:
         )
         if raw in ("0", "1"):
             relay.pulse_end = None
-            relay.off_after_pulse = False
             self.set_value(tag, raw)
         elif raw == "2" or (special and raw == "3" and not on):
             if seconds is None and relay.pending is not None:
@@ -277,11 +274,9 @@ class Device:
         elif raw == "5":
             relay.pulse_end = None
             self.set_value(tag, "0" if on else "1")
-        elif special and raw == "7":
-            if relay.pulse_end is not None:
-                relay.off_after_pulse = True
-            elif on:
-                self.set_value(tag, "0")
+        elif special and raw == "7" and relay.pulse_end is None and on:
+            # Mode 7 on a pulsing relay is a no-op: the pulse ends on its own time.
+            self.set_value(tag, "0")
 
     def clear_diagnostics(self, params):
         for key, raw in params:
