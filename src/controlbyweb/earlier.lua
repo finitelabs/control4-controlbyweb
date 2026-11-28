@@ -1,0 +1,69 @@
+--- What the earlier ControlByWeb driver saved, in the form this driver keeps. The driver converts
+--- it at its first load over that driver, before lib.values restores its variables.
+
+local points = require("controlbyweb.points")
+
+require("drivers-common-public.global.lib")
+require("lib.utils")
+
+--- A variable's value as the earlier driver saved it, as text and with a reading's unit, in the
+--- type lib.values keeps.
+--- @param text any
+--- @param varType VariableType
+--- @return string|number|boolean|nil value
+local function typed(text, varType)
+  if varType == "BOOL" then
+    return toboolean(text)
+  elseif varType == "NUMBER" then
+    return (points.reading(tostring(text)))
+  end
+  return tostring(text)
+end
+
+local M = {}
+
+--- The earlier driver kept each variable's last value as text by name; lib.values keeps a record
+--- per name with the variable's type. Each such value becomes a record: the module's own variables
+--- first, then the rest by name, the order a restart adds them in. A name this driver does not use
+--- is dropped.
+--- @param saved any What lib.values' key holds.
+--- @return table<string, Value>? values The records, or nil when there is nothing to convert.
+function M.values(saved)
+  if type(saved) ~= "table" then
+    return nil
+  end
+  local legacy, index = {}, 0
+  for name, entry in pairs(saved) do
+    if type(entry) == "table" then
+      index = math.max(index, tonumber(entry.index) or 0)
+    else
+      table.insert(legacy, name)
+    end
+  end
+  if #legacy == 0 then
+    return nil
+  end
+  local rank = {}
+  for i, name in ipairs(points.INFO_VARIABLES) do
+    rank[name] = i
+  end
+  table.sort(legacy, function(a, b)
+    local ra, rb = rank[a] or math.huge, rank[b] or math.huge
+    if ra ~= rb then
+      return ra < rb
+    end
+    return a < b
+  end)
+  for _, name in ipairs(legacy) do
+    local varType = points.variableType(name)
+    if varType == nil then
+      saved[name] = nil
+    else
+      index = index + 1
+      saved[name] = { index = index, varType = varType, value = typed(saved[name], varType) }
+    end
+  end
+  return saved
+end
+
+return M
