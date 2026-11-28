@@ -5,7 +5,7 @@ cloud_diagnostics: true
 dc_pid: 1007
 embedded_drivers: ''
 extra_build_secrets: ''
-extra_required_checks: ''
+extra_required_checks: mock-controlbyweb
 github_org: finitelabs
 icon_style: square
 primary_color: '#004e7c'
