@@ -639,7 +639,7 @@ do
 
   table.insert(module.tags, "relay3")
   module.values.relay3 = "1"
-  CBW.told = {}
+  CBW.clearTold()
   CBW.clock.run(5000)
   T.eq("the point coming back tells the device its state", CBW.commandsTold(relay3), { "CLOSED" })
 
