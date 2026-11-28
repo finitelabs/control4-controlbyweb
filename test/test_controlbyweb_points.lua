@@ -500,4 +500,19 @@ do
   T.eq("a record keeps its place", earlier.values({ A = { index = 4 }, ["Counter 1"] = "3" })["Counter 1"].index, 5)
 end
 
+T.section("The names set on the module")
+do
+  T.eq(
+    "a named point, its tag starting with a capital or not",
+    points.names({ "relay1", "relay2", "vin" }, { "GarageDoor", "poolLights2", "vin" }),
+    { relay1 = "Garage Door", relay2 = "Pool Lights 2" }
+  )
+  T.eq(
+    "pages listing different points at a position give no names",
+    points.names({ "relay1", "relay2", "vin" }, { "relay2", "gateOpener", "vin" }),
+    {}
+  )
+  T.eq("pages of different lengths give none", points.names({ "relay1" }, { "gateOpener", "vin" }), {})
+end
+
 T.finish()

@@ -261,15 +261,23 @@ end
 --- lists the same points in the same order, under a point's own name when it has one.
 --- @param stateTags string[] The state page's tags in page order.
 --- @param customTags string[] The customState page's tags in page order.
---- @return table<string, string> names
+--- @return table<string, string> names Empty when a position holds different points.
 function M.names(stateTags, customTags)
   local names = {}
   if #stateTags ~= #customTags then
     return names
   end
+  local isStateTag = {}
+  for _, tag in ipairs(stateTags) do
+    isStateTag[tag] = true
+  end
   for i, tag in ipairs(stateTags) do
     local custom = customTags[i]
-    if custom ~= tag and custom:match("^%l[%w]*$") then
+    if custom ~= tag then
+      -- A tag the state page has elsewhere means the pages list different points here
+      if isStateTag[custom] or not custom:match("^%a[%w]*$") then
+        return {}
+      end
       names[tag] = M.displayName(custom)
     end
   end
