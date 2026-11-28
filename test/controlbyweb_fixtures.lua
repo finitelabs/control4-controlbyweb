@@ -47,9 +47,11 @@ M.WEB_PAGE = "<!DOCTYPE html><html><head><title>ControlByWeb</title></head><body
 --- @field tags string[] The state page's tags in page order.
 --- @field values table<string, string> Each tag's text.
 --- @field pages table<string, string> Pages other than the state page, by path.
---- @field requests { url: string, path: string, query: table<string, string>, order: string[], headers: table? }[]
+--- @field requests { url: string, scheme: string, path: string, query: table<string, string>, order: string[], headers: table?, options: table? }[]
 --- @field password string? When set, the login the module asks for, as "user:password".
 --- @field down boolean When true, the module does not answer.
+--- @field httpOff boolean When true, the module answers HTTPS only, as one with HTTP turned off does.
+--- @field tlsBroken boolean When true, the module's HTTPS handshake fails.
 --- @field held table[]? While a list, answers wait in it until `release`.
 local Module = {}
 Module.__index = Module
@@ -73,6 +75,8 @@ function Module.new(profile, options)
     pages = {},
     requests = {},
     down = false,
+    httpOff = false,
+    tlsBroken = false,
   }, Module)
   for tag, text in state:gmatch("<([%w]+)>([^<]*)</%1>") do
     table.insert(self.tags, tag)
@@ -171,18 +175,31 @@ end
 --- Answers a GET.
 --- @param url string
 --- @param headers table?
+--- @param options table? The request's options, as the controller is given them.
 --- @return boolean ok
 --- @return table response
-function Module:answer(url, headers)
-  local path, queryText = url:match("^http://[^/]+(/[^?]*)%??(.*)$")
+function Module:answer(url, headers, options)
+  local scheme, path, queryText = url:match("^(https?)://[^/]+(/[^?]*)%??(.*)$")
   local query, order = {}, {}
   for key, value in (queryText or ""):gmatch("([^&=]+)=([^&]*)") do
     query[key] = value
     table.insert(order, key)
   end
-  table.insert(self.requests, { url = url, path = path, query = query, order = order, headers = headers })
-  if self.down then
+  table.insert(
+    self.requests,
+    { url = url, scheme = scheme, path = path, query = query, order = order, headers = headers, options = options }
+  )
+  if self.down or (scheme == "http" and self.httpOff) then
     return false, { error = "HTTP GET request failed; Couldn't connect to server", code = 0 }
+  end
+  if scheme == "https" then
+    local trusting = Select(options, "ssl_verify_peer") == false and Select(options, "ssl_verify_host") == false
+    if self.tlsBroken then
+      return false, { error = "HTTP GET request failed; SSL connect error", code = 0 }
+    elseif not trusting then
+      -- Its certificate is its own, which a verifying client refuses
+      return false, { error = "HTTP GET request failed; SSL peer certificate or SSH remote key was not OK", code = 0 }
+    end
   end
   if self.password ~= nil then
     local expected = "Basic " .. C4:Base64Encode(self.password)
@@ -225,9 +242,9 @@ end
 
 --- Stands in for lib.http: GETs go to the module that answers now.
 M.http = {
-  get = function(_, url, headers)
+  get = function(_, url, headers, options)
     local module = assert(M.current, "no fake module")
-    local ok, response = module:answer(url, headers)
+    local ok, response = module:answer(url, headers, options)
     local d = deferred.new()
     if module.held ~= nil then
       table.insert(module.held, { ok = ok, response = response, d = d })

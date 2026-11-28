@@ -129,6 +129,9 @@ Displays the state of the connection:
 - `Connecting`: the driver is reaching the module.
 - `Module not responding`: the module does not answer at the IP Address.
 - `Wrong username or password`: the module refused the Username and Password.
+- `No secure connection to the module`: with Use HTTPS On, the module did not
+  complete a secure connection. Check that HTTPS is turned on in the module's
+  settings, or set Use HTTPS to Off.
 - `The module reports no relays, inputs or sensors`: the module answers, but
   with nothing the driver shows. The driver keeps its connections and variables
   until the module reports them again.
@@ -151,6 +154,13 @@ Sets the logging mode. Default is `Off`. It turns itself off after three hours.
 ##### IP Address
 
 The module's address on the network.
+
+##### Use HTTPS \[ **_Off_** | On \]
+
+When On, the driver reaches the module over a secure connection, so its login
+and readings are encrypted on the network. Default is `Off`. The module must
+have HTTPS turned on in its own settings. The driver accepts the module's own
+certificate, since a module's certificate is not issued by a public authority.
 
 ##### Username
 
@@ -313,3 +323,5 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
   only if it is off, and to set registers, counters and analog outputs
 - Added the names set on the module to new connections and to the commands'
   lists
+- Added a Use HTTPS property, Off by default, to reach the module over a secure
+  connection
