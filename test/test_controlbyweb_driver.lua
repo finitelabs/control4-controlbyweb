@@ -293,6 +293,25 @@ do
   T.eq("and says so", Properties["Driver Status"], "The module reports no relays, inputs or sensors")
 end
 
+T.section("A sensor reading that is not a temperature")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(IP)
+  local sensor = CBW.bindingId("Temperature 1")
+  local told = #CBW.commandsTold(sensor)
+  for _, text in ipairs({ "x.x", "45.0 %" }) do
+    module.values.oneWireSensor1 = text
+    CBW.clock.run(3000)
+    T.eq(text .. " leaves the sensor's variable as it was", Variables["Sensor 1 Temp"], "71.6")
+    T.eq(text .. " tells its connection nothing", #CBW.commandsTold(sensor), told)
+    T.eq(text .. " keeps its connection", CBW.bindingId("Temperature 1"), sensor)
+  end
+  module.values.oneWireSensor1 = "72.5 F"
+  CBW.clock.run(3000)
+  T.eq("a temperature again is shown", Variables["Sensor 1 Temp"], "72.5")
+end
+
 T.section("A device bound to a connection")
 do
   CBW.fresh()

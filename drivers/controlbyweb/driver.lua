@@ -111,6 +111,17 @@ end
 
 -- ─── Connections ───────────────────────────────────────────────────────────
 
+--- The scale of a temperature sensor's reading, or nil for a reading that is not a temperature: a
+--- sensor port with nothing on it, or a humidity sensor.
+--- @param point ControlByWebPoint
+--- @return string? scale
+local function temperatureScale(point)
+  if point.class ~= "TEMPERATURE_VALUE" or point.number == nil then
+    return nil
+  end
+  return SCALE_NAMES[TemperatureScaleLetter(point.unit or "") or ""]
+end
+
 --- Tells a connection its point's state.
 --- @param point ControlByWebPoint
 --- @param binding Binding
@@ -120,10 +131,8 @@ local function notify(point, binding)
     gNotified[point.key] = true
     return
   end
-  local scale = SCALE_NAMES[TemperatureScaleLetter(point.unit or "") or ""]
-  if point.number == nil or scale == nil then
-    -- A sensor port with nothing on it, or a humidity sensor, reads without a temperature
-    log:debug("%s reads %s, not a temperature", point.connection, point.text)
+  local scale = temperatureScale(point)
+  if scale == nil then
     return
   end
   local params = SensorValueParams(point.number, scale)
@@ -264,9 +273,14 @@ local function onState(state)
           end
         end
       end
-      local changed = values:update(point.variable, variableValue(point), point.varType)
-      if binding ~= nil and (changed or not gNotified[point.key]) then
-        notify(point, binding)
+      if point.class == "TEMPERATURE_VALUE" and temperatureScale(point) == nil then
+        -- Its variable and connection keep the last temperature
+        log:debug("%s reads %s, not a temperature", point.connection, point.text)
+      else
+        local changed = values:update(point.variable, variableValue(point), point.varType)
+        if binding ~= nil and (changed or not gNotified[point.key]) then
+          notify(point, binding)
+        end
       end
     end
     gPoints = shown

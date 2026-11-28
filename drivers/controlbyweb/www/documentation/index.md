@@ -355,6 +355,10 @@ point's number on the module.
 A relay pulsed with a time stays on for that time. Without one, it stays on for
 the module's own pulse time, and a digital I/O stays on for one second.
 
+A sensor that reads no temperature, with nothing plugged into its port or a
+sensor of another kind, keeps the last temperature it read on its connection and
+its `Sensor N Temp` variable.
+
 <!-- #ifdef DRIVERCENTRAL -->
 
 # <span style="color:#004e7c">Developer Information</span>
