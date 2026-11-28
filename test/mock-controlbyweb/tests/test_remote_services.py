@@ -152,3 +152,20 @@ async def test_down_takes_the_link_down_and_up_reconnects(mock, server):
 async def _until(cond):
     while not cond():
         await asyncio.sleep(0.02)
+
+
+async def test_down_while_a_request_is_arriving_on_the_link_keeps_it_recoverable(mock, server):
+    inst = await mock("x410-e", remote=remote(server, interval_s=60))
+    await server.wait(b"</datavalues>")
+    for _ in range(10):
+        await asyncio.wait_for(_until(lambda: inst.remote.status()["connected"]), 2.0)
+        _, http = await asyncio.open_connection("127.0.0.1", inst.port)
+        # The down request and a request on the link arrive in the same loop tick.
+        http.write(b"GET /_mock/down HTTP/1.1\r\nHost: module\r\n\r\n")
+        server.writer.write(b"GET /state.xml HTTP/1.1\r\n\r\n")
+        await asyncio.sleep(0.1)
+        http.close()
+        assert not inst.remote.task.done()
+        await get(inst, "/_mock/up")
+    await asyncio.wait_for(_until(lambda: inst.remote.status()["connected"]), 2.0)
+    assert not inst.remote.task.done()

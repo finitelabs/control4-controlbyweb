@@ -270,7 +270,7 @@ class Instance:
             elif action == "down":
                 self.down = True
                 if self.remote:
-                    self.remote.close()
+                    self.remote.went_down()
                 body = {"down": True}
             elif action == "up":
                 self.down = False

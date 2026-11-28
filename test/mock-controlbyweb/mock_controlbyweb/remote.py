@@ -29,6 +29,7 @@ class RemoteServices:
         self.on_change = bool(cfg.get("on_change", True))
         self.ack_timeout = float(cfg.get("ack_timeout_s", ACK_TIMEOUT_S))
         self.task = None
+        self.session_task = None
         self.writer = None
         self.connects = 0
         self.acks = 0
@@ -46,7 +47,11 @@ class RemoteServices:
                 await self.task
             except (asyncio.CancelledError, Exception):
                 pass
-        self.close()
+
+    def went_down(self):
+        """Drop the link at once; a request already read is never answered."""
+        if self.session_task:
+            self.session_task.cancel()
 
     def status(self):
         return {
@@ -57,28 +62,27 @@ class RemoteServices:
             "states_sent": self.sent_states,
         }
 
-    def close(self):
-        if self.writer:
-            self.writer.close()
-        self.writer = None
-
     def state_xml(self):
         d = self.instance.device
         return render_xml(d.state_items(), declaration=d.api == "400")
 
-    def send_state(self):
-        if self.writer and not self.instance.down:
-            self.writer.write(self.state_xml().encode())
+    def live(self, writer):
+        return writer is not None and not writer.is_closing() and not self.instance.down
+
+    def send_state(self, writer):
+        if self.live(writer):
+            writer.write(self.state_xml().encode())
             self.sent_states += 1
 
     def state_changed(self):
-        if self.on_change and self.writer:
-            self.send_state()
+        if self.on_change:
+            self.send_state(self.writer)
 
-    def send_connection_string(self):
-        self.writer.write(self.connection_string.encode())
-        self.send_state()
-        self.ack_deadline = asyncio.get_running_loop().time() + self.ack_timeout
+    def send_connection_string(self, writer):
+        if self.live(writer):
+            writer.write(self.connection_string.encode())
+            self.send_state(writer)
+            self.ack_deadline = asyncio.get_running_loop().time() + self.ack_timeout
 
     async def wait_up(self):
         while self.instance.down:
@@ -88,19 +92,26 @@ class RemoteServices:
         while True:
             await self.wait_up()
             try:
-                reader, self.writer = await asyncio.open_connection(self.host, self.port)
+                reader, writer = await asyncio.open_connection(self.host, self.port)
             except OSError as e:
                 log.debug("remote services connect failed: %s", e)
-                self.writer = None
                 await self.sleep_interval()
                 continue
             self.connects += 1
+            self.writer = writer
+            self.session_task = asyncio.create_task(self.session(reader, writer))
             try:
-                await self.session(reader)
-            except (ConnectionError, asyncio.IncompleteReadError):
-                pass
+                # wait() returns when the session ends, however it ends, and
+                # never raises the session's own cancellation into run().
+                await asyncio.wait({self.session_task})
             finally:
-                self.close()
+                task = self.session_task
+                task.cancel()
+                if task.done() and not task.cancelled() and task.exception():
+                    log.warning("remote services session failed: %r", task.exception())
+                self.session_task = None
+                self.writer = None
+                writer.close()
             if self.instance.down:
                 continue  # reconnect as soon as the module is back up
             await self.sleep_interval()
@@ -110,9 +121,15 @@ class RemoteServices:
         while not self.instance.down and asyncio.get_running_loop().time() < end:
             await asyncio.sleep(min(0.05, end - asyncio.get_running_loop().time()))
 
-    async def session(self, reader):
+    async def session(self, reader, writer):
+        try:
+            await self.converse(reader, writer)
+        except (ConnectionError, asyncio.IncompleteReadError):
+            pass
+
+    async def converse(self, reader, writer):
         loop = asyncio.get_running_loop()
-        self.send_connection_string()
+        self.send_connection_string(writer)
         next_send = loop.time() + self.interval
         buffer = b""
         while True:
@@ -128,17 +145,19 @@ class RemoteServices:
             now = loop.time()
             if chunk == b"":
                 return
+            if self.instance.down:
+                return
             if chunk:
                 buffer += chunk
-                buffer = self.consume(buffer)
+                buffer = self.consume(buffer, writer)
             if self.ack_deadline is not None and now >= self.ack_deadline:
                 log.debug("remote services: no ACK, closing")
                 return
             if now >= next_send:
-                self.send_connection_string()
+                self.send_connection_string(writer)
                 next_send = now + self.interval
 
-    def consume(self, buffer):
+    def consume(self, buffer, writer):
         """Take ACKs and GET requests off the front of what the server sent."""
         while True:
             if buffer.startswith(b"ACK"):
@@ -153,8 +172,10 @@ class RemoteServices:
                 for line in lines[1:]:
                     name, _, value = line.partition(":")
                     headers[name.strip().lower()] = value.strip()
+                if not self.live(writer):
+                    return b""
                 reply, _ = self.instance.handle("GET", lines[0].split(" ")[1], headers)
-                self.writer.write(reply)
+                writer.write(reply)
                 continue
             stripped = buffer.lstrip(b"\r\n ")
             if stripped is not buffer and len(stripped) != len(buffer):
