@@ -1,6 +1,6 @@
 <!-- Copyright 2026 Finite Labs, LLC. All rights reserved. -->
 
-# <span style="color:#004e7c">ControlByWeb</span>
+<img alt="ControlByWeb" src="./images/header.png" width="500"/>
 
 ______________________________________________________________________
 
