@@ -4,9 +4,11 @@
 
 local JSON = require("JSON")
 
+local dom = require("xml.xmlhandler.dom")
 local http = require("lib.http")
 local log = require("lib.logging")
 local points = require("controlbyweb.points")
+local xml2lua = require("xml.xml2lua")
 
 require("drivers-common-public.global.lib")
 require("lib.utils")
@@ -145,7 +147,11 @@ function Api:_state(query)
         self._shown = sent
         self._dialect = state.dialect
         if self._handlers ~= nil then
-          self._handlers.onState(state)
+          -- An error in the driver is not the module's failure, so it is not handed to onFailure
+          local ok, err = pcall(self._handlers.onState, state)
+          if not ok then
+            log:error("Showing the module's state failed: %s", err)
+          end
         end
       end
       return state
@@ -165,13 +171,22 @@ end
 --- @param body string
 --- @return string[]? tags
 local function tagOrder(body)
-  if type(body) ~= "string" or not body:find("<datavalues>", 1, true) then
+  if IsEmpty(body) then
+    return nil
+  end
+  local handler = dom:new()
+  local parser = xml2lua.parser(handler)
+  if not pcall(parser.parse, parser, body) then
+    return nil
+  end
+  local root = handler.root
+  if Select(root, "_name") ~= "datavalues" then
     return nil
   end
   local tags = {}
-  for tag in body:gmatch("<([%a_][%w_]*)[^>]*>") do
-    if tag ~= "datavalues" then
-      table.insert(tags, tag)
+  for _, child in ipairs(root._children) do
+    if child._type == "ELEMENT" then
+      table.insert(tags, child._name)
     end
   end
   return tags

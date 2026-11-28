@@ -13,6 +13,17 @@ local CBW = require("controlbyweb_fixtures")
 
 local IP = { ["IP Address"] = "192.0.2.10" }
 
+--- How many lines in `output` hold `text`.
+--- @param output string
+--- @param text string
+--- @return integer
+local function linesWith(output, text)
+  local _, count = output:gsub(text:gsub("%p", "%%%0"), "")
+  return count
+end
+
+local PRINT = { ["IP Address"] = "192.0.2.10", ["Log Level"] = "4 - Debug", ["Log Mode"] = "Print" }
+
 --- The last message told to a connection.
 --- @param name string
 --- @return table?
@@ -189,6 +200,23 @@ do
   T.eq("Trigger sends its time ahead of the pulse", module:commands(), { "pulseTime1=0.5&relay1State=2" })
 end
 
+T.section("Two toggles before the module answers")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("xw-210-i")
+  CBW.load(IP)
+  module.requests = {}
+  module:hold()
+  send("Relay 1", "TOGGLE")
+  send("Relay 1", "TOGGLE")
+  T.eq("the second toggles what the first sent", module:commands(), { "relay1State=1", "relay1State=0" })
+  module:release()
+  T.eq("and the relay ends as it started", Variables["Relay 1 State"], "0")
+  module.requests = {}
+  send("Relay 1", "TOGGLE")
+  T.eq("a toggle after the answers goes by the module's state", module:commands(), { "relay1State=1" })
+end
+
 T.section("A WebRelay-10 temperature sensor")
 do
   CBW.fresh()
@@ -261,16 +289,220 @@ do
   T.eq("an On during a Trigger keeps it on", module:commands(), { "digitalIO1=1", "digitalIO1=1" })
 end
 
+T.section("A digital I/O Trigger across a Director restart")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x420")
+  CBW.load(IP)
+  send("Digital I/O 1", "TRIGGER", { TIME = "5000" })
+  CBW.clock.run(1000)
+  CBW.reload("restart")
+  CBW.load(IP)
+  module.requests = {}
+  CBW.clock.run(3999)
+  T.eq("keeps it on for the rest of its time", module:commands(), {})
+  CBW.clock.run(1)
+  T.eq("then turns it off", module:commands(), { "digitalIO1=0" })
+
+  send("Digital I/O 1", "TRIGGER", { TIME = "5000" })
+  CBW.reload("restart")
+  CBW.clock.run(10000)
+  module.requests = {}
+  CBW.load(IP)
+  T.eq("one that ended during the restart is turned off at the start", module:commands()[1], "digitalIO1=0")
+  module.requests = {}
+  CBW.reload("restart")
+  CBW.load(IP)
+  T.eq("and only once", module:commands(), {})
+
+  module.down = true
+  send("Digital I/O 1", "TRIGGER", { TIME = "500" })
+  CBW.clock.run(1000)
+  module.down = false
+  module.requests = {}
+  OnPropertyChanged("Use HTTPS")
+  T.eq("an off the module did not answer is sent again at the next connect", module:commands()[1], "digitalIO1=0")
+end
+
+--- Moves the driver's clock by `ms` from the timers' clock, as a controller's clock set again does.
+--- @param ms number
+local function shiftClock(ms)
+  ShimSetClock(function()
+    return CBW.clock.now() + ms
+  end)
+end
+
+--- Whether a command turned digital I/O 1 off.
+--- @param module FakeModule
+--- @return boolean
+local function turnedOff(module)
+  for _, command in ipairs(module:commands()) do
+    if command == "digitalIO1=0" then
+      return true
+    end
+  end
+  return false
+end
+
+T.section("A digital I/O Trigger and a clock set again during a restart")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x420")
+  CBW.load(IP)
+  send("Digital I/O 1", "TRIGGER", { TIME = "5000" })
+  CBW.reload("restart")
+  shiftClock(-10 * ONE_MINUTE)
+  module.requests = {}
+  CBW.load(IP)
+  T.eq("a clock set back turns it off at once", module:commands()[1], "digitalIO1=0")
+
+  shiftClock(0)
+  send("Digital I/O 1", "TRIGGER", { TIME = "5000" })
+  CBW.reload("restart")
+  shiftClock(10 * ONE_MINUTE)
+  module.requests = {}
+  CBW.load(IP)
+  T.eq("a clock set forward turns it off at once", module:commands()[1], "digitalIO1=0")
+
+  shiftClock(0)
+  send("Digital I/O 1", "TRIGGER", { TIME = "5000" })
+  CBW.reload("restart")
+  shiftClock(ONE_DAY + ONE_MINUTE)
+  module.requests = {}
+  CBW.load(IP)
+  CBW.clock.run(10000)
+  T.falsy("one a day past its end is forgotten", turnedOff(module))
+  shiftClock(0)
+end
+
+T.section("A second Trigger before the first one's off is answered")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x420")
+  CBW.load(IP)
+  send("Digital I/O 1", "TRIGGER", { TIME = "1000" })
+  module:hold()
+  CBW.clock.run(1000)
+  send("Digital I/O 1", "TRIGGER", { TIME = "60000" })
+  module:release()
+  CBW.reload("restart")
+  CBW.load(IP)
+  module.requests = {}
+  CBW.clock.run(60000)
+  T.truthy("the second one still ends after a restart", turnedOff(module))
+end
+
+T.section("Saved pulses that are no longer this module's")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x420")
+  CBW.load(IP)
+  send("Digital I/O 1", "TRIGGER", { TIME = "60000" })
+  UpdateProperty("IP Address", "192.0.2.11", true)
+  module.requests = {}
+  CBW.clock.run(61000)
+  T.falsy("a new IP Address forgets them", turnedOff(module))
+
+  CBW.fresh()
+  module = CBW.Module.new("x420")
+  CBW.load(IP)
+  send("Digital I/O 1", "TRIGGER", { TIME = "60000" })
+  CBW.reload("restart")
+  module:drop("digitalIO1")
+  module.requests = {}
+  CBW.load(IP)
+  CBW.clock.run(61000)
+  T.falsy("one whose point the module no longer reports is forgotten", turnedOff(module))
+end
+
+T.section("A setting changed while a pulse is on its way")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(IP)
+  module:hold()
+  ExecuteCommand("Pulse Relay If Off", { Relay = "Relay 4" })
+  -- The answer is lost, and the module is set again
+  module.held = nil
+  module.values.relay4 = "0"
+  OnPropertyChanged("IP Address")
+  module.requests = {}
+  ExecuteCommand("Pulse Relay If Off", { Relay = "Relay 4" })
+  T.eq("the next Pulse Relay If Off pulses", module:commands(), { "relay4=2" })
+end
+
+T.section("The module's own variables")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  module.down = true
+  CBW.load(IP)
+  T.eq("are there before the module answers", {
+    Variables["Last Poll Time"],
+    Variables["Serial Number"],
+    Variables["Model Number"],
+    Variables["Firmware Revision"],
+  }, { "N/A", "N/A", "N/A", "N/A" })
+end
+
 T.section("A refused login")
 do
   CBW.fresh()
   local module = CBW.Module.new("x410-e")
   module.password = "admin:secret"
   CBW.load(IP)
-  T.eq("it says so", Properties["Driver Status"], "Wrong username or password")
+  T.eq(
+    "it says so, and when it tries again",
+    Properties["Driver Status"],
+    "Wrong username or password (retry in 2 min)"
+  )
   T.eq("and adds nothing", next(ShimDynamicBindings()), nil)
+  module.requests = {}
+  CBW.clock.run(2 * ONE_MINUTE - 1)
+  T.eq("it stops polling", #module:requestsTo("/state.xml"), 0)
+  CBW.clock.run(1)
+  T.eq("until it tries again", #module:requestsTo("/state.xml"), 1)
   UpdateProperty("Password", "secret", true)
   T.eq("the right password connects", Properties["Driver Status"], "Connected")
+  local reads = #module:requestsTo("/state.xml")
+  CBW.clock.run(10000)
+  T.truthy("and polls again", #module:requestsTo("/state.xml") - reads >= 2)
+
+  CBW.fresh()
+  module = CBW.Module.new("x410-e")
+  module.password = "admin:secret"
+  CBW.load(IP)
+  module.password = "admin:webrelay"
+  CBW.clock.run(2 * ONE_MINUTE)
+  T.eq("a login the module takes again connects at the retry", Properties["Driver Status"], "Connected")
+  reads = #module:requestsTo("/state.xml")
+  CBW.clock.run(10000)
+  T.truthy("and polls again", #module:requestsTo("/state.xml") - reads >= 2)
+
+  CBW.fresh()
+  module = CBW.Module.new("x410-e")
+  module.password = "admin:secret"
+  CBW.load(IP)
+  module.password = nil
+  module.timeoutError = "HTTP GET request failed; Operation timed out"
+  CBW.clock.run(2 * ONE_MINUTE)
+  T.eq("a retry the module does not answer", Properties["Driver Status"], "Module not responding")
+  module.timeoutError = nil
+  CBW.clock.run(10000)
+  T.eq("goes back to polling", Properties["Driver Status"], "Connected")
+end
+
+T.section("A password change with debug printing on")
+do
+  CBW.fresh()
+  CBW.Module.new("x410-e")
+  CBW.load(IP)
+  DEBUGPRINT = true
+  local _, _, output = T.capture(function()
+    UpdateProperty("Password", "not-printed-7731", true)
+  end)
+  DEBUGPRINT = false
+  T.falsy("does not print the password", output:find("not-printed-7731", 1, true))
 end
 
 T.section("A module without a login")
@@ -323,11 +555,11 @@ do
     CBW.load({ ["IP Address"] = "192.0.2.10", ["Use HTTPS"] = "On", ["Log Mode"] = "Print" })
     CBW.clock.run(9000)
   end)
-  T.eq("says so", Properties["Driver Status"], "No secure connection to the module")
+  T.eq("says so", Properties["Driver Status"], "No secure connection to the module (retry in 2 min)")
   local _, count = output:gsub("did not answer", "")
   T.eq("and logs it once", count, 1)
   module.tlsBroken = false
-  CBW.clock.run(3000)
+  CBW.clock.run(2 * ONE_MINUTE)
   T.eq("connects once the module completes it", Properties["Driver Status"], "Connected")
 end
 
@@ -388,6 +620,33 @@ do
   T.eq("its connection is removed", CBW.bindingId("Relay 4"), nil)
   T.eq("and its command handler", RFP[relay4], nil)
   T.truthy("the others stay", CBW.bindingId("Relay 3"))
+end
+
+T.section("A point the module stops reporting, with a device bound to it")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(PRINT)
+  local relay3 = CBW.bindingId("Relay 3")
+  C4:Bind(C4:GetDeviceID(), relay3, 300, 1, "RELAY")
+  module:drop("relay3")
+  local _, _, output = T.capture(function()
+    CBW.clock.run(15000)
+  end)
+  T.eq("its connection is kept", CBW.bindingId("Relay 3"), relay3)
+  T.truthy("and its command handler", RFP[relay3])
+  T.eq("which is logged once", linesWith(output, "Keeping connection Relay 3"), 1)
+
+  table.insert(module.tags, "relay3")
+  module.values.relay3 = "1"
+  CBW.told = {}
+  CBW.clock.run(5000)
+  T.eq("the point coming back tells the device its state", CBW.commandsTold(relay3), { "CLOSED" })
+
+  C4:Unbind(300, 1)
+  module:drop("relay3")
+  CBW.clock.run(5000)
+  T.eq("once nothing is bound, the next state removes it", CBW.bindingId("Relay 3"), nil)
 end
 
 T.section("A state page with no points")
@@ -540,6 +799,82 @@ do
   T.eq("and follow the module", Variables["Total Reboots"], "3")
 end
 
+T.section("A sensor while the module does not answer")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(IP)
+  local sensor = CBW.bindingId("Temperature 1")
+  local relay = CBW.bindingId("Relay 1")
+  CBW.told = {}
+  module.down = true
+  CBW.clock.run(15000)
+  T.eq("is told its reading is unavailable, once", CBW.commandsTold(sensor), { "VALUE_UNAVAILABLE" })
+  T.eq("as offline", CBW.told[sensor][1].params, { STATUS = "offline" })
+  T.eq("a relay is told nothing", CBW.commandsTold(relay), {})
+  module.down = false
+  CBW.clock.run(5000)
+  T.eq(
+    "once it answers, the sensor is told it is active again",
+    CBW.commandsTold(sensor),
+    { "VALUE_UNAVAILABLE", "VALUE_INITIALIZE", "VALUE_CHANGED" }
+  )
+end
+
+T.section("A new IP Address that does not answer, then the working one again")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(IP)
+  local ids = { CBW.bindingId("Input 1"), CBW.bindingId("Relay 1"), CBW.bindingId("Temperature 1") }
+  CBW.clock.run(10000)
+  CBW.told = {}
+  module.down = true
+  UpdateProperty("IP Address", "192.0.2.1", true)
+  CBW.clock.run(15000)
+  T.eq("the sensor is told its reading is unavailable", CBW.commandsTold(ids[3]), { "VALUE_UNAVAILABLE" })
+  T.eq("an input and a relay are told nothing", { CBW.commandsTold(ids[1]), CBW.commandsTold(ids[2]) }, { {}, {} })
+  CBW.told = {}
+  module.down = false
+  UpdateProperty("IP Address", "192.0.2.10", true)
+  T.eq("once it answers, each is told its state once", {
+    CBW.commandsTold(ids[1]),
+    CBW.commandsTold(ids[2]),
+    CBW.commandsTold(ids[3]),
+  }, { { "OPENED" }, { "OPENED" }, { "VALUE_INITIALIZE", "VALUE_CHANGED" } })
+  CBW.told = {}
+  CBW.clock.run(20000)
+  T.eq("and then nothing while nothing changes", {
+    CBW.commandsTold(ids[1]),
+    CBW.commandsTold(ids[2]),
+    CBW.commandsTold(ids[3]),
+  }, { {}, {}, {} })
+  module.values.digitalInput1 = "1"
+  CBW.clock.run(5000)
+  T.eq("and a change when one does", CBW.commandsTold(ids[1]), { "CLOSED" })
+end
+
+T.section("An error showing the module's state")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(PRINT)
+  local values = package.loaded["lib.values"]
+  values.update = function()
+    error("a variable that does not update")
+  end
+  local _, _, output = T.capture(function()
+    CBW.clock.run(5000)
+  end)
+  values.update = nil
+  T.truthy("is logged as the driver's", output:find("Showing the module's state failed", 1, true))
+  T.eq("not as the module not answering", linesWith(output, "did not answer"), 0)
+  T.eq("which still shows connected", Properties["Driver Status"], "Connected")
+  module.values.relay1 = "1"
+  CBW.clock.run(5000)
+  T.eq("and the next state is shown", Variables["Relay 1 State"], "1")
+end
+
 T.section("A device bound to a connection")
 do
   CBW.fresh()
@@ -609,6 +944,16 @@ do
     CBW.bindingId("Door Contact"),
     contact
   )
+end
+
+T.section("A names page with a comment")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e", { names = true })
+  module.pages["/customState.xml"] =
+    module.pages["/customState.xml"]:gsub("<datavalues>", "<datavalues>\n<!-- <legacyInput>0</legacyInput> -->", 1)
+  CBW.load(IP)
+  T.truthy("still names the connections", CBW.bindingId("Door Contact"))
 end
 
 T.section("A module whose pages disagree gives no names")
@@ -707,17 +1052,6 @@ do
   ExecuteCommand("Set Register", { Register = "Register 1", Value = "lots" })
   T.eq("a value that is not a number is not sent", sentSince(module, from), {})
 end
-
---- How many lines in `output` hold `text`.
---- @param output string
---- @param text string
---- @return integer
-local function linesWith(output, text)
-  local _, count = output:gsub(text:gsub("%p", "%%%0"), "")
-  return count
-end
-
-local PRINT = { ["IP Address"] = "192.0.2.10", ["Log Level"] = "4 - Debug", ["Log Mode"] = "Print" }
 
 T.section("A programming command with no module set")
 do

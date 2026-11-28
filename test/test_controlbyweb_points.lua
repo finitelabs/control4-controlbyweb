@@ -500,6 +500,22 @@ do
   T.eq("a record keeps its place", earlier.values({ A = { index = 4 }, ["Counter 1"] = "3" })["Counter 1"].index, 5)
 end
 
+T.section("The earlier driver's saved readings with their variables' ids")
+do
+  local migrated = earlier.values({
+    ["Last Poll Time"] = "Fri Nov 27 09:00:00 2026",
+    ["Relay 1 State"] = "1",
+    ["Input 4 State"] = "0",
+    ["Register 1"] = "0",
+  }, { ["Relay 1 State"] = 1001, ["Input 4 State"] = 1002, ["Last Poll Time"] = 1003 })
+  T.eq("go in the order of the ids, then the rest", {
+    migrated["Relay 1 State"].index,
+    migrated["Input 4 State"].index,
+    migrated["Last Poll Time"].index,
+    migrated["Register 1"].index,
+  }, { 1, 2, 3, 4 })
+end
+
 T.section("The names set on the module")
 do
   T.eq(

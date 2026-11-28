@@ -18,7 +18,8 @@ it.
 
 There is nothing to set up per point: the driver adds a connection or variable
 for each point the module reports, and removes a connection when the module no
-longer reports its point.
+longer reports its point. A connection with a device bound to it is kept, so the
+binding is still there when the module reports the point again.
 
 The driver installs over the earlier ControlByWeb driver in place. Its
 connections, the devices bound to them, its variables and the programming on
@@ -129,10 +130,13 @@ Displays the state of the connection:
 - `Connecting`: the driver is reaching the module.
 - `Module not responding`: the module does not answer at the IP Address. With
   Use HTTPS On, check that HTTPS is turned on in the module's settings.
-- `Wrong username or password`: the module refused the Username and Password.
-- `No secure connection to the module`: with Use HTTPS On, the module answered
-  but its certificate or secure connection failed. Set Use HTTPS to Off if it
-  keeps failing.
+- `Wrong username or password (retry in 2 min)`: the module refused the Username
+  and Password. The driver tries again every 2 minutes, and at once when a
+  setting changes.
+- `No secure connection to the module (retry in 2 min)`: with Use HTTPS On, the
+  module answered but its certificate or secure connection failed. The driver
+  tries again every 2 minutes, and at once when a setting changes. Set Use HTTPS
+  to Off if it keeps failing.
 - `The module reports no relays, inputs or sensors`: the module answers, but
   with nothing the driver shows. The driver keeps its connections and variables
   until the module reports them again.
@@ -270,13 +274,16 @@ point's number on the module.
 A new connection takes the name set for its point on the module, and a
 connection the project already has keeps its name. A relay pulsed with a time
 stays on for that time. Without one, it stays on for the module's own pulse
-time, and a digital I/O stays on for one second.
+time, and a digital I/O stays on for one second. A digital I/O's pulse still
+ends on time after a Director restart or a driver update.
 
 A humidity sensor shows its reading on its `Humidity N` connection and variable,
 and gets no `Temperature N` connection. A sensor gets its connection at its
 first reading. A temperature sensor with nothing plugged into its port keeps the
 last temperature it read on its connection and its `Sensor N Temp` variable, and
-a humidity sensor keeps its last humidity.
+a humidity sensor keeps its last humidity. While the module does not answer, a
+device bound to a `Temperature N` or `Humidity N` connection is told its reading
+is unavailable.
 
 # <span style="color:#004e7c">Support</span>
 

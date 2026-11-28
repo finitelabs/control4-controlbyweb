@@ -356,7 +356,7 @@ end
 --- A new item: no saved data, variables, connections or timers from an earlier test.
 function M.fresh()
   M.reload("restart")
-  for _, key in ipairs({ "Values", "ConnectionBindings" }) do
+  for _, key in ipairs({ "Values", "ConnectionBindings", "Pulses" }) do
     C4:PersistDeleteValue(key)
   end
   M.told = {}

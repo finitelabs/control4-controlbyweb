@@ -66,6 +66,13 @@ local MAX_QUEUED = 20
 --- Variable values reach storage at most this often; a new variable is written at once.
 local VALUES_WRITE_BEHIND_MS = ONE_MINUTE
 
+--- How long the driver waits to try again after the module refuses the login or the secure
+--- connection, which only a change on the module or to the properties fixes.
+local FATAL_RETRY_MS = 2 * ONE_MINUTE
+
+--- The persist key each digital I/O pulse's end is kept under, so a restart still turns it off.
+local PULSES_PERSIST_KEY = "Pulses"
+
 local POLL_TIMER = "Poll"
 
 --- Temperature scale names by the letter a module gives after a reading.
@@ -111,6 +118,20 @@ local gNotTemperature = {}
 
 --- Whether the last request failed, so a run of failures logs once.
 local gFailing = false
+
+--- Whether polling waits FATAL_RETRY_MS after a refused login or secure connection.
+local gRetrying = false
+
+--- Connections kept for a bound device after the module stopped reporting their point, by key.
+--- @type table<string, boolean>
+local gKeptBound = {}
+
+--- The state each relay or digital I/O was last sent, until the module answers it, by key.
+--- @type table<string, { on: boolean, sent: integer }>
+local gIntended = {}
+
+--- Counts the relay and digital I/O commands sent, so only the latest answer clears gIntended.
+local gSent = 0
 
 --- The module's HTTP interface. It is given its state handlers once they are defined, below.
 local api = Api:new()
@@ -188,6 +209,68 @@ local function canSend(name, what)
   return true
 end
 
+--- @class ControlByWebPulse
+--- @field endsAt number When the pulse ends, in C4:GetTime milliseconds.
+--- @field ms number How long it was sent to last.
+
+--- The digital I/O pulses still to be turned off, by key.
+--- @return table<string, ControlByWebPulse>
+local function savedPulses()
+  return persist:get(PULSES_PERSIST_KEY, {})
+end
+
+--- Keeps a digital I/O's pulse, or forgets it with nil.
+--- @param key string
+--- @param pulse ControlByWebPulse?
+local function savePulse(key, pulse)
+  local pulses = savedPulses()
+  if pulses[key] == nil and pulse == nil then
+    return
+  end
+  pulses[key] = pulse
+  persist:set(PULSES_PERSIST_KEY, next(pulses) ~= nil and pulses or nil)
+end
+
+--- Turns a digital I/O off, forgetting its pulse once the module answers, unless a later
+--- Trigger saved another. A failed off is kept, so the next connect sends it again.
+--- @param kind ControlByWebPointKind
+--- @param index string
+--- @param pulse ControlByWebPulse The pulse this off ends.
+local function pulseOff(kind, index, pulse)
+  local key = kind .. index
+  api:set(kind, index, false):next(function()
+    if Select(savedPulses(), key, "endsAt") == pulse.endsAt then
+      savePulse(key, nil)
+    end
+  end, function(failure)
+    if not failure.stale then
+      log:warn("%s: turning it off after Trigger failed: %s", Select(gPoints, key, "connection") or key, failure.error)
+    end
+  end)
+end
+
+--- Turns a digital I/O off when its pulse ends, or now if it has. A clock that moved since the
+--- pulse was sent never makes it last longer than it was sent for: one now before the pulse
+--- could have started turns it off at once.
+--- @param kind ControlByWebPointKind
+--- @param index string
+--- @param pulse ControlByWebPulse
+local function armPulseOff(kind, index, pulse)
+  local now = C4:GetTime()
+  local left = pulse.endsAt - now
+  if now < pulse.endsAt - pulse.ms then
+    left = 0
+  end
+  left = math.min(left, pulse.ms, MAX_PULSE_MS)
+  if left < 1 then
+    pulseOff(kind, index, pulse)
+    return
+  end
+  SetTimer("Pulse " .. kind .. index, left, function()
+    pulseOff(kind, index, pulse)
+  end)
+end
+
 --- Runs a relay or digital I/O command from its connection.
 --- @param kind ControlByWebPointKind
 --- @param index string
@@ -201,13 +284,20 @@ local function relayCommand(kind, index, strCommand, tParams)
     return
   end
   local isRelay = kind == points.Kind.RELAY
-  local on = Select(gPoints, key, "text") == "1"
-  local request, pulseMs
+  -- A command not yet answered decides what a toggle sends, so two in a row both count
+  local on = Select(gIntended, key, "on")
+  if on == nil then
+    on = Select(gPoints, key, "text") == "1"
+  end
+  local request, pulseMs, intended
   if strCommand == "ON" or strCommand == "CLOSE" then
+    intended = true
     request = api:set(kind, index, true)
   elseif strCommand == "OFF" or strCommand == "OPEN" then
+    intended = false
     request = api:set(kind, index, false)
   elseif strCommand == "TOGGLE" then
+    intended = not on
     request = isRelay and api:toggle(index, on) or api:set(kind, index, not on)
   elseif strCommand == "TRIGGER" then
     local ms = tonumber_locale(Select(tParams, "TIME"))
@@ -229,30 +319,36 @@ local function relayCommand(kind, index, strCommand, tParams)
     return
   end
 
+  gSent = gSent + 1
+  local sent = gSent
+  gIntended[key] = intended ~= nil and { on = intended, sent = sent } or nil
+  local function answered()
+    gPulsing[key] = nil
+    if Select(gIntended, key, "sent") == sent then
+      gIntended[key] = nil
+    end
+  end
   request:next(function()
     log:debug("%s sent to %s", strCommand, name)
     -- The state its answer showed has the relay on
-    gPulsing[key] = nil
+    answered()
   end, function(failure)
-    gPulsing[key] = nil
+    answered()
     if not failure.stale then
       log:warn("%s to %s failed: %s", strCommand, name, failure.error)
     end
   end)
   if pulseMs == nil then
     CancelTimer("Pulse " .. key)
+    savePulse(key, nil)
   elseif isRelay then
     SetTimer("Pulse " .. key, pulseMs + PULSE_SETTLE_MS, function()
       api:poll()
     end)
   else
-    SetTimer("Pulse " .. key, pulseMs, function()
-      api:set(kind, index, false):next(nil, function(failure)
-        if not failure.stale then
-          log:warn("%s: turning it off after Trigger failed: %s", name, failure.error)
-        end
-      end)
-    end)
+    local pulse = { endsAt = C4:GetTime() + pulseMs, ms = pulseMs }
+    savePulse(key, pulse)
+    armPulseOff(kind, index, pulse)
   end
 end
 
@@ -290,14 +386,61 @@ local function variableValue(point)
   return point.text
 end
 
+--- Shows the module's model, serial number and firmware.
+--- @param info table<string, any>
+local function showDiagnostics(info)
+  local function text(tag)
+    local value = Select(info, tag)
+    return type(value) == "string" and value ~= "" and value or "N/A"
+  end
+  persist:defer(function()
+    values:update("Serial Number", text("serialNumber"), "STRING")
+    values:update("Model Number", text("modelNumber"), "STRING")
+    values:update("Firmware Revision", text("firmwareRevision"), "STRING")
+  end)
+end
+
+--- Reads the module's state, and its names and diagnostics when they are due. The names come
+--- first, so a connection the state adds takes its name on the module.
+local function poll()
+  local now = C4:GetTime()
+  if gDiagnosticsAt ~= nil and now - gDiagnosticsAt < DIAGNOSTICS_MS then
+    api:poll()
+    return
+  end
+  gDiagnosticsAt = now
+  -- A failure here is the poll's to report
+  api
+    :readNames()
+    :next(function(names)
+      gNames = names
+    end, function() end)
+    :next(function()
+      api:poll()
+    end)
+  api:readDiagnostics():next(showDiagnostics, function() end)
+end
+
+--- Polls the module every `ms`.
+--- @param ms number
+local function startPolling(ms)
+  gPollMs = ms
+  SetTimer(POLL_TIMER, ms, poll, true)
+end
+
 --- Shows a state the module answered with: its connections, its variables and what each bound
---- device is told. Connections for points the module no longer reports are removed.
+--- device is told. Connections for points the module no longer reports are removed, unless a
+--- device is bound to them.
 --- @param state ControlByWebState
 local function onState(state)
   if gFailing then
     log:info("The module answers again")
   end
   gFailing = false
+  if gRetrying then
+    gRetrying = false
+    startPolling(gPollMs)
+  end
   setStatus("Connected")
   gState = state.points
   persist:defer(function()
@@ -348,10 +491,38 @@ local function onState(state)
       end
     end
     gPoints = shown
+    local reported = {}
+    for _, point in ipairs(state.points) do
+      if point.key ~= nil then
+        reported[point.key] = true
+      end
+    end
+    for key in pairs(savedPulses()) do
+      if not reported[key] then
+        CancelTimer("Pulse " .. key)
+        savePulse(key, nil)
+      end
+    end
+    for key in pairs(gKeptBound) do
+      if abandoned[key] == nil then
+        gKeptBound[key] = nil
+      end
+    end
     for key, binding in pairs(abandoned) do
-      log:info("Removing connection %s; the module no longer reports it", binding.displayName)
       gNotified[key] = nil
-      bindings:deleteBinding(BINDING_NS, key)
+      if next(C4:GetBoundConsumerDevices(C4:GetDeviceID(), binding.bindingId) or {}) ~= nil then
+        -- The installer bound it, so it stays for the point to come back
+        if not gKeptBound[key] then
+          gKeptBound[key] = true
+          log:info(
+            "Keeping connection %s; the module no longer reports it, but a device is bound to it",
+            binding.displayName
+          )
+        end
+      else
+        log:info("Removing connection %s; the module no longer reports it", binding.displayName)
+        bindings:deleteBinding(BINDING_NS, key)
+      end
     end
     values:update("Last Poll Time", os.date(), "STRING")
   end)
@@ -367,16 +538,31 @@ end
 local function onFailure(failure)
   if not gFailing then
     log:warn("The module did not answer: %s", failure.error)
+    -- A sensor's reading is no longer current, even one not yet told since a Connect; the next
+    -- state initializes it again
+    for key, binding in pairs(bindings:getDynamicBindings(BINDING_NS)) do
+      if binding.class == "TEMPERATURE_VALUE" or binding.class == "HUMIDITY_VALUE" then
+        SendToProxy(binding.bindingId, "VALUE_UNAVAILABLE", { STATUS = "offline" }, "NOTIFY")
+        gNotified[key] = nil
+      end
+    end
   end
   gFailing = true
   if #gQueued > 0 then
     log:warn("%d programming command(s) dropped: the module has not answered", #gQueued)
     gQueued = {}
   end
-  if failure.unauthorized then
-    setStatus("Wrong username or password")
-  elseif failure.secure then
-    setStatus("No secure connection to the module")
+  if failure.unauthorized or failure.secure then
+    -- Polling again would only be refused again
+    gRetrying = true
+    SetTimer(POLL_TIMER, FATAL_RETRY_MS, function()
+      -- The retry is a normal poll; only another refusal waits again
+      gRetrying = false
+      startPolling(gPollMs)
+      poll()
+    end)
+    local reason = failure.unauthorized and "Wrong username or password" or "No secure connection to the module"
+    setStatus(string.format("%s (retry in %d min)", reason, FATAL_RETRY_MS / ONE_MINUTE))
   elseif failure.empty then
     setStatus("The module reports no relays, inputs or sensors")
   else
@@ -386,55 +572,21 @@ end
 
 api:setHandlers({ onState = onState, onFailure = onFailure })
 
---- Shows the module's model, serial number and firmware.
---- @param info table<string, any>
-local function showDiagnostics(info)
-  local function text(tag)
-    local value = Select(info, tag)
-    return type(value) == "string" and value ~= "" and value or "N/A"
-  end
-  persist:defer(function()
-    values:update("Serial Number", text("serialNumber"), "STRING")
-    values:update("Model Number", text("modelNumber"), "STRING")
-    values:update("Firmware Revision", text("firmwareRevision"), "STRING")
-  end)
-end
-
---- Reads the module's state, and its names and diagnostics when they are due. The names come
---- first, so a connection the state adds takes its name on the module.
-local function poll()
-  local now = C4:GetTime()
-  if gDiagnosticsAt ~= nil and now - gDiagnosticsAt < DIAGNOSTICS_MS then
-    api:poll()
-    return
-  end
-  gDiagnosticsAt = now
-  -- A failure here is the poll's to report
-  api
-    :readNames()
-    :next(function(names)
-      gNames = names
-    end, function() end)
-    :next(function()
-      api:poll()
-    end)
-  api:readDiagnostics():next(showDiagnostics, function() end)
-end
-
---- Polls the module every `ms`.
---- @param ms number
-local function startPolling(ms)
-  gPollMs = ms
-  SetTimer(POLL_TIMER, ms, poll, true)
-end
-
 -- ─── Connection ────────────────────────────────────────────────────────────
 
 --- Connects to the module the properties name, or says what is missing.
 local function connect()
   log:trace("connect()")
   CancelTimer(POLL_TIMER)
+  for name in pairs(Timer) do
+    if type(name) == "string" and name:find("^Pulse ") then
+      CancelTimer(name)
+    end
+  end
+  gPulsing = {}
+  gIntended = {}
   gFailing = false
+  gRetrying = false
   gDiagnosticsAt = nil
   gNotified = {}
   gNames = {}
@@ -460,6 +612,16 @@ local function connect()
     return
   end
   setStatus("Connecting")
+  for key, pulse in pairs(savedPulses()) do
+    local kind, index = key:match("^(%a+)(%d+)$")
+    local valid = kind ~= nil and type(Select(pulse, "endsAt")) == "number" and type(Select(pulse, "ms")) == "number"
+    if not valid or C4:GetTime() - pulse.endsAt > ONE_DAY then
+      -- Too old to be this module's pulse still
+      savePulse(key, nil)
+    else
+      armPulseOff(kind, index, pulse)
+    end
+  end
   startPolling(DEFAULT_POLL_MS)
   poll()
   api:readRefresh():next(function(seconds)
@@ -734,7 +896,11 @@ function OnDriverInit()
   log:setLogMode(Properties["Log Mode"])
   log:trace("OnDriverInit()")
 
-  local converted = earlier.values(persist:get(VALUES_PERSIST_KEY))
+  local ids = {}
+  for id, variable in pairs(C4:GetDeviceVariables(C4:GetDeviceID()) or {}) do
+    ids[variable.name] = tonumber(id)
+  end
+  local converted = earlier.values(persist:get(VALUES_PERSIST_KEY), ids)
   if converted ~= nil then
     log:info("Converting the earlier ControlByWeb driver's saved readings")
     persist:set(VALUES_PERSIST_KEY, converted)
@@ -747,6 +913,12 @@ function OnDriverInit()
   end
   values:setWriteBehind(VALUES_WRITE_BEHIND_MS)
   values:restoreValues()
+  -- There from the first load, so programming can use them before the module answers
+  for _, name in ipairs(points.INFO_VARIABLES) do
+    if values:getValue(name) == nil then
+      values:update(name, "N/A", "STRING")
+    end
+  end
 end
 
 function OnDriverLateInit()
@@ -824,6 +996,10 @@ end
 
 function OPC.IP_Address(propertyValue)
   log:trace("OPC.IP_Address(%s)", propertyValue)
+  if gInitialized then
+    -- Another module's outputs are not this driver's to turn off
+    persist:set(PULSES_PERSIST_KEY, nil)
+  end
   connect()
 end
 
@@ -836,6 +1012,8 @@ function OPC.Username(propertyValue)
   log:trace("OPC.Username(%s)", propertyValue)
   connect()
 end
+
+OPC.suppressDebug["Password"] = true
 
 --- Not logged: the value is the password.
 function OPC.Password()
