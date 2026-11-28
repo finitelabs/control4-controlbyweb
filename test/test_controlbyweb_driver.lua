@@ -375,7 +375,101 @@ do
   _, _, output = T.capture(function()
     CBW.clock.run(9000)
   end)
+  T.eq("a humidity is not logged as one", noted(output), 0)
+  module.values.oneWireSensor1 = "x.x"
+  _, _, output = T.capture(function()
+    CBW.clock.run(9000)
+  end)
   T.eq("and once more when its reading changes", noted(output), 1)
+end
+
+T.section("A 400 Series humidity sensor")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x405")
+  CBW.load(IP)
+  local names = {}
+  for _, binding in pairs(ShimDynamicBindings()) do
+    names[binding.name] = binding.class
+  end
+  T.eq("a humidity connection, no temperature one for it, and none for an empty port", names, {
+    ["Temperature 1"] = "TEMPERATURE_VALUE",
+    ["Humidity 2"] = "HUMIDITY_VALUE",
+    ["Temperature 3"] = "TEMPERATURE_VALUE",
+  })
+  local humidity = CBW.bindingId("Humidity 2")
+  T.eq(
+    "it is told it is active, then its humidity",
+    CBW.commandsTold(humidity),
+    { "VALUE_INITIALIZE", "VALUE_CHANGED" }
+  )
+  local told = lastTold("Humidity 2").params
+  T.eq("as a percent", { told.VALUE, told.SCALE, told.CELSIUS, told.FAHRENHEIT }, { 41.5, "PERCENT" })
+  T.truthy("with when it was read", told.TIMESTAMP)
+  T.eq("its variable", Variables["Humidity 2"], "41.5")
+  T.eq("the sensor has no temperature variable", Variables["Sensor 2 Temp"], nil)
+
+  module.values.oneWireSensor2 = "43.0 %"
+  CBW.clock.run(3000)
+  T.eq("a new humidity is told", { lastTold("Humidity 2").command, lastTold("Humidity 2").params.VALUE }, {
+    "VALUE_CHANGED",
+    43,
+  })
+  T.eq("and its variable follows", Variables["Humidity 2"], "43")
+  local count = #CBW.commandsTold(humidity)
+  module.values.oneWireSensor2 = "x.x"
+  CBW.clock.run(3000)
+  T.eq("a reading it misses keeps its connection", CBW.bindingId("Humidity 2"), humidity)
+  T.eq("tells it nothing", #CBW.commandsTold(humidity), count)
+  T.eq("leaves its variable", Variables["Humidity 2"], "43")
+  T.eq("and adds no temperature connection", CBW.bindingId("Temperature 2"), nil)
+  module:drop("oneWireSensor2")
+  CBW.clock.run(3000)
+  T.eq("a sensor the module stops reporting loses its humidity connection", CBW.bindingId("Humidity 2"), nil)
+end
+
+T.section("A WebRelay-10 humidity sensor")
+do
+  CBW.fresh()
+  CBW.Module.new("webrelay-10")
+  CBW.load(IP)
+  T.eq("H41.2 is humidity 2", Variables["Humidity 2"], "41.2")
+  T.eq("told as a percent", { lastTold("Humidity 2").params.VALUE, lastTold("Humidity 2").params.SCALE }, {
+    41.2,
+    "PERCENT",
+  })
+  T.eq("and no temperature connection for it", CBW.bindingId("Temperature 2"), nil)
+  T.eq("its input high times and external variables", {
+    Variables["Input 1 High Time"],
+    Variables["Input 2 High Time"],
+    Variables["External Variable 0"],
+    Variables["External Variable 4"],
+  }, { "0", "0", "0", "0" })
+end
+
+T.section("The XW-210-I's sensor alarms")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("xw-210-i")
+  CBW.load(IP)
+  T.eq("each sensor's alarm is a variable", { Variables["Sensor 1 Alarm"], Variables["Sensor 4 Alarm"] }, { "0", "0" })
+  module.values.s1Alrm = "1"
+  CBW.clock.run(5000)
+  T.eq("and follows the module", Variables["Sensor 1 Alarm"], "1")
+end
+
+T.section("The original WebRelay's reboot readings")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("webrelay-original")
+  CBW.load(IP)
+  T.eq("the reboot state and count are variables", { Variables["Reboot State"], Variables["Total Reboots"] }, {
+    "0",
+    "0",
+  })
+  module.values.totalreboots = "3"
+  CBW.clock.run(5000)
+  T.eq("and follow the module", Variables["Total Reboots"], "3")
 end
 
 T.section("A device bound to a connection")
@@ -386,6 +480,31 @@ do
   local input = CBW.bindingId("Input 4")
   OnBindingChanged(input, "CONTACT_SENSOR", true, 300, 1)
   T.eq("is told the point's state", CBW.commandsTold(input), { "CLOSED", "CLOSED" })
+end
+
+T.section("A humidity sensor that reads nothing at first")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x405")
+  module.values.oneWireSensor2 = "x.x"
+  CBW.load(IP)
+  T.eq("gets no temperature connection", CBW.bindingId("Temperature 2"), nil)
+  module.values.oneWireSensor2 = "41.5 %"
+  CBW.clock.run(3000)
+  T.truthy("gets its humidity connection", CBW.bindingId("Humidity 2"))
+  T.eq("and still no temperature one", CBW.bindingId("Temperature 2"), nil)
+end
+
+T.section("A humidity probe swapped for a temperature probe")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x405")
+  CBW.load(IP)
+  T.truthy("has a humidity connection", CBW.bindingId("Humidity 2"))
+  module.values.oneWireSensor2 = "70.1 F"
+  CBW.clock.run(3000)
+  T.eq("loses it once the port reads a temperature", CBW.bindingId("Humidity 2"), nil)
+  T.truthy("and gets a temperature connection", CBW.bindingId("Temperature 2"))
 end
 
 T.finish()

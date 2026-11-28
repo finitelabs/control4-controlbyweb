@@ -51,11 +51,19 @@ end
 
 --- An item as the earlier driver left it: its saved connections and readings, its variables in the
 --- order its polls added them, and a device bound to relay 1.
+--- @param extra table<string, table>? More saved connections, in SAVED_BINDINGS' form.
 --- @return table<string, integer> ids Each variable's id.
-local function installEarlierDriver()
+local function installEarlierDriver(extra)
   CBW.fresh()
   local saved = { controlbyweb = {} }
+  local all = {}
   for key, binding in pairs(SAVED_BINDINGS) do
+    all[key] = binding
+  end
+  for key, binding in pairs(extra or {}) do
+    all[key] = binding
+  end
+  for key, binding in pairs(all) do
     saved.controlbyweb[key] = {
       key = key,
       bindingId = binding[3],
@@ -260,6 +268,36 @@ do
   module.requests = {}
   ReceivedFromProxy(SAVED_BINDINGS.relay1[3], "OFF", {})
   T.eq("relay 1 still takes a command", module:commands(), { "relay1State=0" })
+end
+
+T.section("A humidity sensor in a project the earlier driver left")
+do
+  local saved = { oneWireSensor2 = { "Temperature 2", "TEMPERATURE_VALUE", 5034 } }
+  local ids = installEarlierDriver(saved)
+  local module = CBW.Module.new("x410-e")
+  table.insert(module.tags, "oneWireSensor2")
+  module.values.oneWireSensor2 = "45.0 %"
+  CBW.reload("update")
+  CBW.load(PROPS)
+  local shown = connections()
+  for _, binding in pairs(SAVED_BINDINGS) do
+    T.eq(binding[1] .. " keeps its id", shown[binding[1]], binding[3])
+  end
+  T.eq("the sensor's earlier Temperature 2 keeps its id", shown["Temperature 2"], 5034)
+  T.truthy("humidity 2 gets a connection", shown["Humidity 2"])
+  local taken = { [5034] = true }
+  for _, binding in pairs(SAVED_BINDINGS) do
+    taken[binding[3]] = true
+  end
+  T.falsy("at an id no saved connection has", taken[shown["Humidity 2"]])
+  T.eq("and a variable", Variables["Humidity 2"], "45")
+  local after = variableIds()
+  for _, entry in ipairs(SAVED_VALUES) do
+    T.eq(entry[1] .. " keeps its variable id", after[entry[1]], ids[entry[1]])
+  end
+  CBW.reload("restart")
+  CBW.load(PROPS)
+  T.eq("a restart keeps humidity 2 at its id", connections()["Humidity 2"], shown["Humidity 2"])
 end
 
 T.finish()

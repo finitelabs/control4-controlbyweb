@@ -121,6 +121,13 @@ do
       {
         "count1=0",
         "count2=0",
+        "extvar0=0.00",
+        "extvar1=0.00",
+        "extvar2=0.00",
+        "extvar3=0.00",
+        "extvar4=0.00",
+        "hightime1=0.000",
+        "hightime2=0.000",
         "digitalInput1=0",
         "digitalInput2=0",
         "relay10=0",
@@ -135,6 +142,7 @@ do
         "relay9=0",
         "oneWireSensor1=69.8 F",
         "oneWireSensor2=H41.2",
+        "humiditySensor2=H41.2 %",
         sensors[1],
         sensors[2],
         sensors[3],
@@ -145,7 +153,10 @@ do
       },
     },
     ["webrelay-400"] = { "400", { "digitalInput1=0", "relay1=0", "utcTime=1795800000", "vin=24.1 V V" } },
-    ["webrelay-original"] = { "original", { "digitalInput1=0", "relay1=0" } },
+    ["webrelay-original"] = {
+      "original",
+      { "digitalInput1=0", "rebootstate=0", "relay1=0", "totalreboots=0" },
+    },
     ["x400-expansion"] = {
       "400",
       {
@@ -195,6 +206,7 @@ do
       {
         "oneWireSensor1=68.4 F F",
         "oneWireSensor2=41.5 % %",
+        "humiditySensor2=41.5 % %",
         "oneWireSensor3=20.2 C C",
         "oneWireSensor4=x.x",
         "utcTime=1795800000",
@@ -270,6 +282,10 @@ do
         "register3=0.00",
         "register4=0.00",
         "relay1=0",
+        "sensorAlarm1=0",
+        "sensorAlarm2=0",
+        "sensorAlarm3=0",
+        "sensorAlarm4=0",
         "oneWireSensor1=70.1 F",
         "oneWireSensor2=x.x",
         "oneWireSensor3=x.x",
@@ -301,7 +317,6 @@ do
   )
   T.eq("a reading's own unit wins over the page's", points.point("sensor1", "41.5 %", "F").unit, "%")
   T.eq("the page's unit is not given to a port with nothing on it", points.point("sensor2", "x.x", "F").unit, nil)
-  T.eq("an alarm tag is not a point", points.point("s1Alrm", "0"), nil)
   p = byVariable(stateOf("webrelay-original"))
   T.eq(
     "relaystate is relay 1",
@@ -313,7 +328,70 @@ do
     { p["Input 1 State"].key, p["Input 1 State"].connection, p["Input 1 State"].class },
     { "digitalInput1", "Input 1", "CONTACT_SENSOR" }
   )
-  T.eq("a reboot count is not a point", points.point("rebootstate", "0"), nil)
+end
+
+T.section("Humidity sensors")
+do
+  local p = byVariable(stateOf("x405"))
+  local humidity = p["Humidity 2"]
+  T.eq(
+    "a 400 Series sensor reading % is humidity 2",
+    humidity and { humidity.key, humidity.connection, humidity.class, humidity.number, humidity.varType },
+    { "humiditySensor2", "Humidity 2", "HUMIDITY_VALUE", 41.5, "NUMBER" }
+  )
+  T.eq("its sensor stays sensor 2, read as no temperature", { p["Sensor 2 Temp"].key, p["Sensor 2 Temp"].unit }, {
+    "oneWireSensor2",
+    "%",
+  })
+  T.eq("a temperature sensor is no humidity", { p["Humidity 1"], p["Humidity 3"], p["Sensor 1 Temp"].humidity }, {})
+  T.eq("every sensor names its humidity connection", p["Sensor 4 Temp"].humidityKey, "humiditySensor4")
+  p = byVariable(stateOf("webrelay-10"))
+  humidity = p["Humidity 2"]
+  T.eq(
+    "a WebRelay-10 sensor reading H41.2 is humidity 2",
+    humidity and { humidity.key, humidity.connection, humidity.number },
+    { "humiditySensor2", "Humidity 2", 41.2 }
+  )
+  T.eq("the page's unit is not given to a humidity", p["Sensor 2 Temp"].unit, nil)
+  T.eq("a port with nothing on it is no humidity", points.point("sensor3temp", "x.x", "F").humidity, nil)
+end
+
+T.section("The older models' other readings")
+do
+  local p = byVariable(stateOf("xw-210-i"))
+  T.eq(
+    "s1Alrm is sensor 1's alarm",
+    { p["Sensor 1 Alarm"].varType, p["Sensor 1 Alarm"].text, p["Sensor 1 Alarm"].key },
+    { "BOOL", "0", nil }
+  )
+  T.truthy("and each sensor has one", p["Sensor 4 Alarm"])
+  p = byVariable(stateOf("webrelay-10"))
+  T.eq("hightime1 is input 1's high time", { p["Input 1 High Time"].varType, p["Input 1 High Time"].number }, {
+    "NUMBER",
+    0,
+  })
+  T.eq(
+    "extvar0 is external variable 0",
+    { p["External Variable 0"].varType, p["External Variable 0"].number },
+    { "NUMBER", 0 }
+  )
+  T.truthy("and extvar4 is external variable 4", p["External Variable 4"])
+  p = byVariable(stateOf("webrelay-original"))
+  T.eq("rebootstate is the reboot state", { p["Reboot State"].varType, p["Reboot State"].number }, { "NUMBER", 0 })
+  T.eq("totalreboots is the reboot count", { p["Total Reboots"].varType, p["Total Reboots"].number }, { "NUMBER", 0 })
+  T.eq("a numbered alarm tag with no number is no point", points.point("sAlrm", "0"), nil)
+end
+
+T.section("Analog inputs in every form")
+do
+  local analog = points.point("an2state", "3.21")
+  T.eq(
+    "an older model's an2state is analog input 2",
+    analog and { analog.kind, analog.variable, analog.number },
+    { points.Kind.ANALOG_INPUT, "Analog Input 2", 3.21 }
+  )
+  local p = byVariable(stateOf("x418"))
+  T.eq("a 400 Series analogInput8 is analog input 8", p["Analog Input 8"].number, 10)
 end
 
 T.section("Readings")
@@ -341,6 +419,12 @@ do
     ["Voltage Input"] = "NUMBER",
     ["Onboard Timestamp"] = "NUMBER",
     ["Frequency Input"] = "NUMBER",
+    ["Humidity 1"] = "NUMBER",
+    ["Sensor 2 Alarm"] = "BOOL",
+    ["Input 1 High Time"] = "NUMBER",
+    ["External Variable 0"] = "NUMBER",
+    ["Reboot State"] = "NUMBER",
+    ["Total Reboots"] = "NUMBER",
     ["Last Poll Time"] = "STRING",
     ["Serial Number"] = "STRING",
     ["Model Number"] = "STRING",
@@ -349,7 +433,7 @@ do
     T.eq(name, points.variableType(name), varType)
   end
   T.eq("a relay with no number", points.variableType("Relay State"), nil)
-  T.eq("a name the driver does not use", points.variableType("Humidity 1"), nil)
+  T.eq("a name the driver does not use", points.variableType("Dew Point 1"), nil)
 end
 
 T.section("The earlier driver's saved readings")

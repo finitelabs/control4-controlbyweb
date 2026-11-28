@@ -24,8 +24,10 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 
 - Added the ControlByWeb driver, which installs over the earlier ControlByWeb
   driver and keeps its connections, variables and settings
-- Added a connection for each relay, input, digital I/O and temperature sensor
-  the module reports
+- Added support for the 400 Series and current WebRelays, the older numbered
+  models and the original WebRelay
+- Added a connection for each relay, input, digital I/O, temperature sensor and
+  humidity sensor the module reports
 - Added relay on, off, toggle and pulse commands, with a pulse lasting the time
   it is sent with
 - Added a variable for each reading the module reports, there from the moment

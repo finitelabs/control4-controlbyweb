@@ -11,9 +11,10 @@ ______________________________________________________________________
 
 Integrate [ControlByWeb](https://controlbyweb.com) I/O modules and WebRelays
 into Control4. The driver reads the module over the local network and shows each
-relay, input, digital I/O and temperature sensor the module reports as a
-connection, and each of its readings as a variable for programming. A relay or
-digital I/O connection takes relay commands from any driver bound to it.
+relay, input, digital I/O, temperature sensor and humidity sensor the module
+reports as a connection, and each of its readings as a variable for programming.
+A relay or digital I/O connection takes relay commands from any driver bound to
+it.
 
 There is nothing to set up per point: the driver adds a connection or variable
 for each point the module reports, and removes a connection when the module no
@@ -48,12 +49,15 @@ them, and its settings all carry over.
 # <span style="color:#004e7c">System Requirements</span>
 
 - Control4 OS 3.3 or later
-- A ControlByWeb 400 Series module, WebRelay, or numbered module, on a network
-  the Control4 controller can reach
+- A ControlByWeb 400 Series module, WebRelay, older numbered module or original
+  WebRelay, on a network the Control4 controller can reach
 
 # <span style="color:#004e7c">Features</span>
 
-- A connection for each relay, input, digital I/O and temperature sensor
+- Works with the 400 Series and current WebRelays, the older numbered models and
+  the original WebRelay
+- A connection for each relay, input, digital I/O, temperature sensor and
+  humidity sensor
 - Relay commands from any bound driver: on, off, toggle, and a pulse for a set
   time
 - A variable for each reading the module reports, for programming
@@ -196,12 +200,18 @@ point's number on the module.
 | `Input N State`       | Boolean | Whether the input is on                           |
 | `Digital I/O N State` | Boolean | Whether the digital I/O is on                     |
 | `Sensor N Temp`       | Number  | The temperature, in the unit the module is set to |
+| `Humidity N`          | Number  | The humidity, in percent                          |
+| `Sensor N Alarm`      | Boolean | Whether the sensor's alarm is on                  |
 | `On Time N`           | Number  | How long the input has been on, in seconds        |
 | `Total On Time N`     | Number  | How long the input has been on in all, in seconds |
 | `Counter N`           | Number  | The counter's count                               |
 | `Frequency N`         | Number  | The frequency input's reading                     |
+| `Input N High Time`   | Number  | How long the input has been on                    |
 | `Analog Input N`      | Number  | The analog input's reading                        |
 | `Register N`          | String  | The register's value                              |
+| `External Variable N` | Number  | The external variable's value                     |
+| `Reboot State`        | Number  | The WebRelay's reboot state                       |
+| `Total Reboots`       | Number  | How many reboots the WebRelay has made            |
 | `Voltage Input`       | Number  | The module's supply voltage                       |
 | `Frequency Input`     | Number  | The frequency input's reading                     |
 | `Onboard Timestamp`   | Number  | The time on the module's clock, in seconds        |
@@ -221,13 +231,16 @@ point's number on the module.
 | `Digital I/O N` | Relay (provider)          | Shows the digital I/O's state, and turns it on, off, toggles it or pulses it on command |
 | `Input N`       | Contact sensor (provider) | Shows whether the input is on                                                           |
 | `Temperature N` | Temperature (provider)    | Shows the sensor's temperature                                                          |
+| `Humidity N`    | Humidity (provider)       | Shows the sensor's humidity                                                             |
 
 A relay pulsed with a time stays on for that time. Without one, it stays on for
 the module's own pulse time, and a digital I/O stays on for one second.
 
-A sensor that reads no temperature, with nothing plugged into its port or a
-sensor of another kind, keeps the last temperature it read on its connection and
-its `Sensor N Temp` variable.
+A humidity sensor shows its reading on its `Humidity N` connection and variable,
+and gets no `Temperature N` connection. A sensor gets its connection at its
+first reading. A temperature sensor with nothing plugged into its port keeps the
+last temperature it read on its connection and its `Sensor N Temp` variable, and
+a humidity sensor keeps its last humidity.
 
 # <span style="color:#004e7c">Support</span>
 
@@ -262,8 +275,10 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 
 - Added the ControlByWeb driver, which installs over the earlier ControlByWeb
   driver and keeps its connections, variables and settings
-- Added a connection for each relay, input, digital I/O and temperature sensor
-  the module reports
+- Added support for the 400 Series and current WebRelays, the older numbered
+  models and the original WebRelay
+- Added a connection for each relay, input, digital I/O, temperature sensor and
+  humidity sensor the module reports
 - Added relay on, off, toggle and pulse commands, with a pulse lasting the time
   it is sent with
 - Added a variable for each reading the module reports, there from the moment
