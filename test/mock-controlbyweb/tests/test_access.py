@@ -1,8 +1,12 @@
 import asyncio
+import json
 import ssl
+from pathlib import Path
 
 import pytest
 from conftest import get, xml_values
+
+from mock_controlbyweb.__main__ import remote_target
 
 
 async def test_password_guards_state_pages(mock):
@@ -82,3 +86,19 @@ async def test_a_request_body_does_not_desync_keep_alive(mock):
         data += await asyncio.wait_for(reader.read(65536), 1.0)
     assert b"<relay1>" in data
     writer.close()
+
+
+def test_remote_services_server_comes_from_the_command_line_or_stays_off():
+    cfg = {"connection_string": "[id]:mock", "interval_s": 60}
+    assert remote_target(cfg, None) is None
+    assert remote_target(cfg, "10.1.2.3:9100")["host"] == "10.1.2.3"
+    assert remote_target(cfg, "10.1.2.3:9100")["port"] == 9100
+    named = dict(cfg, host="h", port=1)
+    assert remote_target(named, "10.1.2.3:9100")["host"] == "h"
+
+
+def test_all_instances_cover_password_https_and_remote_services():
+    with open(Path(__file__).resolve().parent.parent / "instances" / "all.json") as f:
+        instances = json.load(f)["instances"]
+    assert any(i.get("password") and i.get("https_port") for i in instances)
+    assert any("remote" in i for i in instances)

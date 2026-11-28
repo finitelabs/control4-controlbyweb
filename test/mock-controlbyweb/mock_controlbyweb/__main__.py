@@ -9,7 +9,8 @@ A profile is a name from profiles/ or a path to a profile file. A config file is
 {"host": "0.0.0.0", "instances": [{"port": 18180, "profile": "<name or path>", ...}, ...]},
 where an instance may also set "password" (Basic auth on the state pages), "https_port" (the
 same module over HTTPS with a self-signed certificate) and "remote" (Remote Services:
-{"host", "port", "connection_string", "interval_s" or "interval_min", "on_change"}).
+{"host", "port", "connection_string", "interval_s" or "interval_min", "on_change"}). A "remote"
+without "host" and "port" takes them from --remote; with neither, Remote Services stays off.
 
 Each instance answers the module's API on its port and the control API under /_mock/ (GET
 /_mock lists the actions).
@@ -53,9 +54,26 @@ def parse_args(argv):
         help="one instance; repeatable",
     )
     ap.add_argument("--host", default=None, help="address to listen on (default 0.0.0.0)")
+    ap.add_argument(
+        "--remote",
+        default=None,
+        metavar="HOST:PORT",
+        help='Remote Services server for instances whose "remote" names none',
+    )
     ap.add_argument("--list", action="store_true", help="list the bundled profiles")
     ap.add_argument("-v", "--verbose", action="store_true")
     return ap.parse_args(argv)
+
+
+def remote_target(cfg, fallback):
+    """An instance's Remote Services settings with a server filled in, or None for off."""
+    cfg = dict(cfg)
+    if "host" not in cfg or "port" not in cfg:
+        if not fallback:
+            return None
+        host, _, port = fallback.rpartition(":")
+        cfg["host"], cfg["port"] = host, int(port)
+    return cfg
 
 
 async def run(args):
@@ -74,10 +92,16 @@ async def run(args):
     instances = []
     for spec in specs:
         port, ref = int(spec.pop("port")), spec.pop("profile")
+        if "remote" in spec:
+            spec["remote"] = remote_target(spec["remote"], args.remote)
+            if spec["remote"] is None:
+                del spec["remote"]
         inst = Instance(load_profile(ref), host or "0.0.0.0", port, options=spec)
         await inst.start()
         d = inst.device
         extra = f", https {inst.https_port}" if inst.https_port else ""
+        if inst.remote:
+            extra += f", remote {inst.remote.host}:{inst.remote.port}"
         print(f"{port}: {Path(ref).stem} ({d.model}, {d.api} API{extra})", flush=True)
         instances.append(inst)
     stop = asyncio.Event()

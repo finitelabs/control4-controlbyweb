@@ -44,6 +44,21 @@
     {
       "port": 18190,
       "profile": "webrelay-original"
+    },
+    {
+      "port": 18191,
+      "profile": "x410-e",
+      "password": "webrelay",
+      "https_port": 18443
+    },
+    {
+      "port": 18192,
+      "profile": "x410-e",
+      "remote": {
+        "connection_string": "[id]:mock-x410",
+        "interval_s": 60,
+        "on_change": true
+      }
     }
   ]
 }

@@ -101,8 +101,6 @@ def test_all_instances_config_lists_every_profile():
     cfg = json.loads((PROFILES.parent / "instances" / "all.json").read_text())
     ports = [i["port"] for i in cfg["instances"]]
     assert len(ports) == len(set(ports))
-    assert sorted(i["profile"] for i in cfg["instances"]) == sorted(
-        p.stem for p in PROFILES.glob("*.json")
-    )
+    assert {i["profile"] for i in cfg["instances"]} == {p.stem for p in PROFILES.glob("*.json")}
     for i in cfg["instances"]:
         assert load_profile(i["profile"])["api"] in ("400", "numbered", "original")
