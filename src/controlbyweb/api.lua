@@ -29,6 +29,7 @@ require("lib.utils")
 --- @field _polling boolean Whether a poll waits for its answer.
 --- @field _sent integer Counts state reads and commands sent.
 --- @field _shown integer The count of the latest one whose answer was shown.
+--- @field _dialect ControlByWebDialect? The dialect of the last state shown, which commands are sent in.
 local Api = {}
 Api.__index = Api
 
@@ -59,6 +60,7 @@ function Api:configure(host, username, password)
   end
   self._generation = self._generation + 1
   self._polling = false
+  self._dialect = nil
 end
 
 --- @return boolean configured True once the module's address is set.
@@ -121,6 +123,7 @@ function Api:_state(query)
       end
       if sent > self._shown then
         self._shown = sent
+        self._dialect = state.dialect
         self._handlers.onState(state)
       end
       return state
@@ -171,15 +174,19 @@ function Api:readDiagnostics()
   end)
 end
 
---- The query that sets a relay or digital I/O. Relays take relayNState on every model;
---- digital I/O takes digitalION.
+--- The query that sets a relay or digital I/O, in the form the module's dialect documents: relayN on
+--- the 400 Series, relayNState on the numbered models and before the module first answers, as both
+--- take it. Digital I/O takes digitalION.
 --- @param kind ControlByWebPointKind
 --- @param index string
 --- @param value string
+--- @param dialect ControlByWebDialect?
 --- @return string query
-local function command(kind, index, value)
+local function command(kind, index, value, dialect)
   if kind == points.Kind.DIGITAL_IO then
     return string.format("digitalIO%s=%s", index, value)
+  elseif dialect == points.Dialect.SERIES_400 then
+    return string.format("relay%s=%s", index, value)
   end
   return string.format("relay%sState=%s", index, value)
 end
@@ -191,19 +198,18 @@ end
 --- @return Deferred<ControlByWebState, ControlByWebFailure> state The module's state after it.
 function Api:set(kind, index, on)
   log:debug("Setting %s%s %s", kind, index, on and "on" or "off")
-  return self:_state(command(kind, index, on and "1" or "0"))
+  return self:_state(command(kind, index, on and "1" or "0", self._dialect))
 end
 
 --- Toggles a relay. The 400 Series toggles it itself; an older model is sent the opposite of
 --- the state last read.
 --- @param index string
---- @param dialect ControlByWebDialect?
 --- @param on boolean The relay's state last read.
 --- @return Deferred<ControlByWebState, ControlByWebFailure> state The module's state after it.
-function Api:toggle(index, dialect, on)
+function Api:toggle(index, on)
   log:debug("Toggling relay%s", index)
-  local value = dialect == points.Dialect.SERIES_400 and "5" or (on and "0" or "1")
-  return self:_state(command(points.Kind.RELAY, index, value))
+  local value = self._dialect == points.Dialect.SERIES_400 and "5" or (on and "0" or "1")
+  return self:_state(command(points.Kind.RELAY, index, value, self._dialect))
 end
 
 --- Pulses a relay: on, then off after `seconds`, or after the module's own pulse time without
@@ -214,7 +220,7 @@ end
 --- @return Deferred<ControlByWebState, ControlByWebFailure> state The module's state after it.
 function Api:pulse(index, seconds)
   log:debug("Pulsing relay%s for %s", index, seconds or "the module's pulse time")
-  local query = command(points.Kind.RELAY, index, "2")
+  local query = command(points.Kind.RELAY, index, "2", self._dialect)
   if seconds ~= nil and seconds > 0 then
     query = string.format("pulseTime%s=%s&%s", index, tostring_return_period(seconds), query)
   end

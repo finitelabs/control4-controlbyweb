@@ -75,10 +75,6 @@ local gPollMs = DEFAULT_POLL_MS
 --- @type number?
 local gDiagnosticsAt = nil
 
---- The last state read.
---- @type ControlByWebState?
-local gState = nil
-
 --- Each connected point last read, by connection key.
 --- @type table<string, ControlByWebPoint>
 local gPoints = {}
@@ -167,7 +163,7 @@ local function relayCommand(kind, index, strCommand, tParams)
   elseif strCommand == "OFF" or strCommand == "OPEN" then
     request = api:set(kind, index, false)
   elseif strCommand == "TOGGLE" then
-    request = isRelay and api:toggle(index, Select(gState, "dialect"), on) or api:set(kind, index, not on)
+    request = isRelay and api:toggle(index, on) or api:set(kind, index, not on)
   elseif strCommand == "TRIGGER" then
     local ms = tonumber_locale(Select(tParams, "TIME"))
     ms = ms ~= nil and ms > 0 and ms or nil
@@ -249,7 +245,6 @@ local function onState(state)
     log:info("The module answers again")
   end
   gFailing = false
-  gState = state
   setStatus("Connected")
   persist:defer(function()
     local abandoned = TableDeepCopy(bindings:getDynamicBindings(BINDING_NS))

@@ -121,7 +121,7 @@ do
   module.requests = {}
 
   send("Relay 1", "ON")
-  T.eq("On", module:commands(), { "relay1State=1" })
+  T.eq("On", module:commands(), { "relay1=1" })
   T.eq("the relay's state is told from the module's answer", lastTold("Relay 1").command, "CLOSED")
   T.eq("and its variable", Variables["Relay 1 State"], "1")
 
@@ -129,20 +129,20 @@ do
   send("Relay 1", "OFF")
   send("Relay 1", "CLOSE")
   send("Relay 1", "OPEN")
-  T.eq("Off, Close and Open", module:commands(), { "relay1State=0", "relay1State=1", "relay1State=0" })
+  T.eq("Off, Close and Open", module:commands(), { "relay1=0", "relay1=1", "relay1=0" })
 
   module.requests = {}
   send("Relay 2", "TOGGLE")
-  T.eq("Toggle is the module's own", module:commands(), { "relay2State=5" })
+  T.eq("Toggle is the module's own", module:commands(), { "relay2=5" })
   T.eq("and turns it on", Variables["Relay 2 State"], "1")
 
   module.requests = {}
   send("Relay 3", "TRIGGER", { TIME = "1500" })
-  T.eq("Trigger sends its time ahead of the pulse", module:commands(), { "pulseTime3=1.5&relay3State=2" })
+  T.eq("Trigger sends its time ahead of the pulse", module:commands(), { "pulseTime3=1.5&relay3=2" })
   T.eq(
     "the request carries the two in that order",
     module.requests[1].order,
-    { "showUnits", "pulseTime3", "relay3State" }
+    { "showUnits", "pulseTime3", "relay3" }
   )
   module.values.relay3 = "0"
   local reads = #module:requestsTo("/state.xml")
@@ -152,7 +152,7 @@ do
 
   module.requests = {}
   send("Relay 4", "TRIGGER", {})
-  T.eq("Trigger without a time uses the module's own", module:commands(), { "relay4State=2" })
+  T.eq("Trigger without a time uses the module's own", module:commands(), { "relay4=2" })
 
   module.requests = {}
   send("Relay 4", "SET_LEVEL", { LEVEL = "50" })
@@ -173,7 +173,7 @@ do
   T.eq("and the poll's older answer is not", Variables["Relay 1 State"], "1")
 end
 
-T.section("Toggle on a numbered module")
+T.section("Relay commands on a numbered module")
 do
   CBW.fresh()
   local module = CBW.Module.new("xw-210-i")
@@ -184,6 +184,12 @@ do
   module.requests = {}
   send("Relay 1", "TOGGLE")
   T.eq("an on relay is turned off", module:commands(), { "relay1State=0" })
+  module.requests = {}
+  send("Relay 1", "ON")
+  T.eq("On", module:commands(), { "relay1State=1" })
+  module.requests = {}
+  send("Relay 1", "TRIGGER", { TIME = "500" })
+  T.eq("Trigger sends its time ahead of the pulse", module:commands(), { "pulseTime1=0.5&relay1State=2" })
 end
 
 T.section("Digital I/O commands")
