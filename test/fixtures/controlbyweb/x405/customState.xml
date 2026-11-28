@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<datavalues>
+<oneWireSensor1>68.4</oneWireSensor1>
+<serverRoomHumidity>41.5</serverRoomHumidity>
+<oneWireSensor3>20.2</oneWireSensor3>
+<oneWireSensor4>x.x</oneWireSensor4>
+<vin>24.1</vin>
+<utcTime>1795800000</utcTime>
+<timezoneOffset>-25200</timezoneOffset>
+<serialNumber>00:0C:C8:A1:00:03</serialNumber>
+</datavalues>

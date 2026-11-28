@@ -1,0 +1,12 @@
+{
+"digitalIO1":"0",
+"digitalIO2":"0",
+"digitalIO3":"1",
+"digitalIO4":"0",
+"frequencyInput":"0.00",
+"vin":"24.1",
+"utcTime":"1795800000",
+"timezoneOffset":"-25200",
+"serialNumber":"00:0C:C8:A1:00:06",
+"minRecRefresh":"3"
+}

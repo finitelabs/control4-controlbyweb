@@ -1,0 +1,15 @@
+{
+"analogInput1":"0.00",
+"analogInput2":"1.25",
+"analogInput3":"2.50",
+"analogInput4":"3.75",
+"analogInput5":"5.00",
+"analogInput6":"6.25",
+"analogInput7":"7.50",
+"analogInput8":"10.00",
+"vin":"24.1",
+"utcTime":"1795800000",
+"timezoneOffset":"-25200",
+"serialNumber":"00:0C:C8:A1:00:05",
+"minRecRefresh":"3"
+}

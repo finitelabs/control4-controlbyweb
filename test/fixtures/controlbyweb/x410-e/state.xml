@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<datavalues>
+<digitalInput1>0</digitalInput1>
+<digitalInput2>0</digitalInput2>
+<digitalInput3>0</digitalInput3>
+<digitalInput4>1</digitalInput4>
+<relay1>0</relay1>
+<relay2>0</relay2>
+<relay3>0</relay3>
+<relay4>0</relay4>
+<register1>0</register1>
+<oneWireSensor1>71.6 F</oneWireSensor1>
+<vin>1.9 V</vin>
+<utcTime>1795800000</utcTime>
+<timezoneOffset>-25200</timezoneOffset>
+<serialNumber>00:0C:C8:A1:00:01</serialNumber>
+</datavalues>

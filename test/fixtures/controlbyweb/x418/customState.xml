@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<datavalues>
+<analogInput1>0.00</analogInput1>
+<analogInput2>1.25</analogInput2>
+<analogInput3>2.50</analogInput3>
+<analogInput4>3.75</analogInput4>
+<analogInput5>5.00</analogInput5>
+<analogInput6>6.25</analogInput6>
+<analogInput7>7.50</analogInput7>
+<analogInput8>10.00</analogInput8>
+<vin>24.1</vin>
+<utcTime>1795800000</utcTime>
+<timezoneOffset>-25200</timezoneOffset>
+<serialNumber>00:0C:C8:A1:00:05</serialNumber>
+</datavalues>
