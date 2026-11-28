@@ -1,0 +1,264 @@
+<!-- Copyright 2026 Finite Labs, LLC. All rights reserved. -->
+
+# <span style="color:#004e7c">ControlByWeb</span>
+
+______________________________________________________________________
+
+# <span style="color:#004e7c">Overview</span>
+
+> DISCLAIMER: This software is neither affiliated with nor endorsed by either
+> Control4 or ControlByWeb.
+
+Integrate [ControlByWeb](https://controlbyweb.com) I/O modules and WebRelays
+into Control4. The driver reads the module over the local network and shows each
+relay, input, digital I/O and temperature sensor the module reports as a
+connection, and each of its readings as a variable for programming. A relay or
+digital I/O connection takes relay commands from any driver bound to it.
+
+There is nothing to set up per point: the driver adds a connection or variable
+for each point the module reports, and removes a connection when the module no
+longer reports its point.
+
+The driver installs over the earlier ControlByWeb driver in place. Its
+connections, the devices bound to them, its variables and the programming on
+them, and its settings all carry over.
+
+# <span style="color:#004e7c">Index</span>
+
+<div style="font-size: small">
+
+- [System Requirements](#system-requirements)
+- [Features](#features)
+- [Installer Setup](#installer-setup)
+  - [Driver Installation](#driver-installation)
+  - [Updating from the earlier ControlByWeb driver](#updating-from-the-earlier-controlbyweb-driver)
+  - [Driver Setup](#driver-setup)
+    - [Driver Properties](#driver-properties)
+      - [Cloud Settings](#cloud-settings)
+      - [Driver Settings](#driver-settings)
+      - [Module Settings](#module-settings)
+    - [Driver Actions](#driver-actions)
+  - [Programming Reference](#programming-reference)
+  - [Connections](#connections)
+- [Support](#support)
+- [Changelog](#changelog)
+
+</div>
+
+# <span style="color:#004e7c">System Requirements</span>
+
+- Control4 OS 3.3 or later
+- A ControlByWeb 400 Series module, WebRelay, or numbered module, on a network
+  the Control4 controller can reach
+
+# <span style="color:#004e7c">Features</span>
+
+- A connection for each relay, input, digital I/O and temperature sensor
+- Relay commands from any bound driver: on, off, toggle, and a pulse for a set
+  time
+- A variable for each reading the module reports, for programming
+- Polling at the rate the module recommends
+- Installs over the earlier ControlByWeb driver and keeps its connections,
+  variables and settings
+
+# <span style="color:#004e7c">Installer Setup</span>
+
+> ⚠️ Add one **ControlByWeb** driver per module, and give each module a DHCP
+> reservation in the router, or a fixed address, so its address does not change.
+
+## Driver Installation
+
+1. Download the latest `control4-controlbyweb.zip` from
+   [GitHub](https://github.com/finitelabs/control4-controlbyweb/releases/latest).
+
+1. Extract and
+   [install](https://www.control4.com/help/c4/software/cpro/dealer-composer-help/content/composerpro_userguide/adding_drivers_manually.htm)
+   the `.c4z` file.
+
+1. Use the "Search" tab to find the "ControlByWeb" driver and add it to the
+   project.
+
+1. Set [`IP Address`](#ip-address) to the module's address, and
+   [`Username`](#username) and [`Password`](#password) to its login.
+
+1. After a few moments [`Driver Status`](#driver-status-read-only) shows
+   `Connected` and the module's connections appear in the "Connections" tab.
+
+If it does not connect, check the address opens the module's own page in a
+browser on the same network, then set
+[`Log Mode`](#log-mode--off--print--log--print-and-log-) to `Print` and check
+the Lua output window.
+
+## Updating from the earlier ControlByWeb driver
+
+The driver replaces the earlier ControlByWeb driver of the same name. Update it
+in Composer as any driver is updated, or let the earlier driver's Automatic
+Updates install it. Each module's connections and the devices bound to them, its
+variables and the programming that uses them, and its IP Address, Username and
+Password all stay as they were.
+
+## Driver Setup
+
+### Driver Properties
+
+#### Cloud Settings
+
+##### Automatic Updates \[ Off | **_On_** \]
+
+Turns automatic driver updates on or off. Changing it on one ControlByWeb driver
+changes it on all of them.
+
+##### Update Channel \[ **_Production_** | Prerelease \]
+
+Selects which releases the driver installs: `Production` installs releases only,
+and `Prerelease` also installs test builds.
+
+#### Driver Settings
+
+##### Driver Status (read-only)
+
+Displays the state of the connection:
+
+- `Connected`: the module answers.
+- `Connecting`: the driver is reaching the module.
+- `Module not responding`: the module does not answer at the IP Address.
+- `Wrong username or password`: the module refused the Username and Password.
+- `Set the IP Address to the module's address`: no address is set.
+
+##### Driver Version (read-only)
+
+Displays the current version of the driver.
+
+##### Log Level \[ 0 - Fatal | 1 - Error | 2 - Warning | **_3 - Info_** | 4 - Debug | 5 - Trace | 6 - Ultra \]
+
+Sets the logging level. Default is `3 - Info`.
+
+##### Log Mode \[ **_Off_** | Print | Log | Print and Log \]
+
+Sets the logging mode. Default is `Off`. It turns itself off after three hours.
+
+#### Module Settings
+
+##### IP Address
+
+The module's address on the network.
+
+##### Username
+
+The module's username. Default is `admin`. Leave the username and password blank
+for a module without a login.
+
+##### Password
+
+The module's password. Default is `webrelay`. The driver sends it in a request
+header, never in the address.
+
+##### Last Poll Time (read-only)
+
+When the driver last read the module.
+
+##### Model Number (read-only)
+
+The module's model, or `N/A` for a model that does not report it.
+
+##### Serial Number (read-only)
+
+The module's serial number, or `N/A` for a model that does not report it.
+
+##### Firmware Revision (read-only)
+
+The module's firmware version, or `N/A` for a model that does not report it.
+
+##### Onboard Timestamp (read-only)
+
+The time on the module's clock, in seconds.
+
+### Driver Actions
+
+#### Update Drivers
+
+Installs the latest release on the Update Channel from GitHub for every
+ControlByWeb driver, regardless of the current version.
+
+## Programming Reference
+
+### Variables
+
+The driver adds a variable for each reading the module reports. `N` is the
+point's number on the module.
+
+| Variable              | Type    | Description                                       |
+| --------------------- | ------- | ------------------------------------------------- |
+| `Relay N State`       | Boolean | Whether the relay is on                           |
+| `Input N State`       | Boolean | Whether the input is on                           |
+| `Digital I/O N State` | Boolean | Whether the digital I/O is on                     |
+| `Sensor N Temp`       | Number  | The temperature, in the unit the module is set to |
+| `On Time N`           | Number  | How long the input has been on, in seconds        |
+| `Total On Time N`     | Number  | How long the input has been on in all, in seconds |
+| `Counter N`           | Number  | The counter's count                               |
+| `Frequency N`         | Number  | The frequency input's reading                     |
+| `Analog Input N`      | Number  | The analog input's reading                        |
+| `Register N`          | String  | The register's value                              |
+| `Voltage Input`       | Number  | The module's supply voltage                       |
+| `Frequency Input`     | Number  | The frequency input's reading                     |
+| `Onboard Timestamp`   | Number  | The time on the module's clock, in seconds        |
+| `Last Poll Time`      | String  | When the driver last read the module              |
+| `Model Number`        | String  | The module's model                                |
+| `Serial Number`       | String  | The module's serial number                        |
+| `Firmware Revision`   | String  | The module's firmware version                     |
+
+## Connections
+
+The driver adds a connection for each point the module reports. `N` is the
+point's number on the module.
+
+| Connection      | Type                      | Description                                                                             |
+| --------------- | ------------------------- | --------------------------------------------------------------------------------------- |
+| `Relay N`       | Relay (provider)          | Shows the relay's state, and turns it on, off, toggles it or pulses it on command       |
+| `Digital I/O N` | Relay (provider)          | Shows the digital I/O's state, and turns it on, off, toggles it or pulses it on command |
+| `Input N`       | Contact sensor (provider) | Shows whether the input is on                                                           |
+| `Temperature N` | Temperature (provider)    | Shows the sensor's temperature                                                          |
+
+A relay pulsed with a time stays on for that time. Without one, it stays on for
+the module's own pulse time, and a digital I/O stays on for one second.
+
+# <span style="color:#004e7c">Support</span>
+
+If you have any questions or issues integrating this driver with Control4, you
+can file an issue on GitHub:
+
+https://github.com/finitelabs/control4-controlbyweb/issues/new
+
+# <span style="color:#004e7c">Changelog</span>
+
+<!--
+Template for a new release entry (copy below the heading, fill in, uncomment):
+
+## v[Version] - YYYY-MM-DD
+
+### Added
+- Added
+
+### Fixed
+- Fixed
+
+### Changed
+- Changed
+
+### Removed
+- Removed
+-->
+
+## Unreleased
+
+### Added
+
+- Added the ControlByWeb driver, which installs over the earlier ControlByWeb
+  driver and keeps its connections, variables and settings
+- Added a connection for each relay, input, digital I/O and temperature sensor
+  the module reports
+- Added relay on, off, toggle and pulse commands, with a pulse lasting the time
+  it is sent with
+- Added a variable for each reading the module reports, there from the moment
+  the driver starts
+- Added polling at the rate the module recommends
