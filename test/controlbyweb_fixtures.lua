@@ -15,6 +15,7 @@ require("c4_shim")
 require("drivers-common-public.global.handlers")
 
 local F = require("c4_fixtures")
+local L = require("c4_local")
 local T = require("testlib")
 local deferred = require("deferred")
 local JSON = require("JSON")
@@ -265,21 +266,10 @@ M.http = {
 
 --- Messages sent to each proxy binding, in order, as { command, params }.
 --- @type table<integer, table[]>
-M.told = {}
+M.told = L.told
 
-function C4:SendToProxy(idBinding, strCommand, tParams)
-  M.told[idBinding] = M.told[idBinding] or {}
-  table.insert(M.told[idBinding], { command = strCommand, params = tParams })
-end
-
--- Director writes a property's new value back; the shim's UpdateProperty does not.
-function C4:UpdateProperty(name, value)
-  Properties[name] = value
-end
-
-function C4:GetDevicesByC4iName()
-  return {}
-end
+--- Forgets every message sent so far.
+M.clearTold = L.clearTold
 
 local xml = assert(read(M.XML))
 F.answerConfig(xml)
@@ -359,7 +349,7 @@ function M.fresh()
   for _, key in ipairs({ "Values", "ConnectionBindings", "Pulses" }) do
     C4:PersistDeleteValue(key)
   end
-  M.told = {}
+  L.clearTold()
 end
 
 --- The id of the connection Director shows under `name`, or nil.
