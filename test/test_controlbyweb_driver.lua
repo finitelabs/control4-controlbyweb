@@ -139,11 +139,7 @@ do
   module.requests = {}
   send("Relay 3", "TRIGGER", { TIME = "1500" })
   T.eq("Trigger sends its time ahead of the pulse", module:commands(), { "pulseTime3=1.5&relay3=2" })
-  T.eq(
-    "the request carries the two in that order",
-    module.requests[1].order,
-    { "showUnits", "pulseTime3", "relay3" }
-  )
+  T.eq("the request carries the two in that order", module.requests[1].order, { "showUnits", "pulseTime3", "relay3" })
   module.values.relay3 = "0"
   local reads = #module:requestsTo("/state.xml")
   CBW.clock.run(1800)
