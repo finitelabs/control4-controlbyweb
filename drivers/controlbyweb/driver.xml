@@ -136,6 +136,7 @@
       <property>
         <name>Password</name>
         <type>STRING</type>
+        <!-- webrelay is ControlByWeb's published factory password, kept as the default on purpose -->
         <default>webrelay</default>
         <password>true</password>
         <description>The module's password.</description>

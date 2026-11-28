@@ -841,11 +841,3 @@ Each driver's documentation gets a Cloud Monitoring entry right after the
 Support Code entry, inside its `#ifdef`. Copy it from a driver that has one,
 such as `drivers/tplink_light/www/documentation/index.md` in
 [control4-tplink](https://github.com/finitelabs/control4-tplink).
-
-## Developer Notes
-
-The Password property defaults to `webrelay`, ControlByWeb's published factory
-password, and Username to `admin`. This is deliberate: a module still on its
-factory login connects as soon as its IP Address is set, as the earlier
-ControlByWeb driver did. The default is a published value, not a secret, and the
-driver never logs or prints it.
