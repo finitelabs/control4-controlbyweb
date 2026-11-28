@@ -201,6 +201,9 @@ Displays the state of the connection:
 - `Connecting`: the driver is reaching the module.
 - `Module not responding`: the module does not answer at the IP Address.
 - `Wrong username or password`: the module refused the Username and Password.
+- `The module reports no relays, inputs or sensors`: the module answers, but
+  with nothing the driver shows. The driver keeps its connections and variables
+  until the module reports them again.
 - `Set the IP Address to the module's address`: no address is set.
   <!-- #ifdef DRIVERCENTRAL -->
 - `No active license`: the driver has no active DriverCentral license, so it has

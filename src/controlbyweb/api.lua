@@ -15,6 +15,7 @@ require("lib.utils")
 --- @field error string What went wrong, for the log.
 --- @field unauthorized boolean? The module refused the username and password.
 --- @field stale boolean? The answer came for the module as it was set before the last configure.
+--- @field empty boolean? The module answered with a state page that has no point the driver shows.
 
 --- @class ControlByWebHandlers
 --- @field onState fun(state: ControlByWebState) A state the module answered with.
@@ -114,6 +115,10 @@ function Api:_state(query)
         return reject({ error = "the module did not answer with its state" })
       end
       local state = points.parse(values)
+      if #state.points == 0 then
+        -- Read as a failed poll, never as every point removed
+        return reject({ error = "the module reported no points", empty = true })
+      end
       if sent > self._shown then
         self._shown = sent
         self._handlers.onState(state)

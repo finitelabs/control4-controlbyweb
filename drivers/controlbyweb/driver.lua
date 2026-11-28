@@ -291,7 +291,13 @@ local function onFailure(failure)
     log:warn("The module did not answer: %s", failure.error)
   end
   gFailing = true
-  setStatus(failure.unauthorized and "Wrong username or password" or "Module not responding")
+  if failure.unauthorized then
+    setStatus("Wrong username or password")
+  elseif failure.empty then
+    setStatus("The module reports no relays, inputs or sensors")
+  else
+    setStatus("Module not responding")
+  end
 end
 
 api = Api:new({ onState = onState, onFailure = onFailure })

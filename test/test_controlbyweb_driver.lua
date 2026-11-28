@@ -272,6 +272,21 @@ do
   T.truthy("the others stay", CBW.bindingId("Relay 3"))
 end
 
+T.section("A state page with no points")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(IP)
+  local relay1 = CBW.bindingId("Relay 1")
+  for _, tag in ipairs({ unpack(module.tags) }) do
+    module:drop(tag)
+  end
+  CBW.clock.run(3000)
+  T.eq("keeps every connection", CBW.bindingId("Relay 1"), relay1)
+  T.truthy("and its command handler", RFP[relay1])
+  T.eq("and says so", Properties["Driver Status"], "The module reports no relays, inputs or sensors")
+end
+
 T.section("A device bound to a connection")
 do
   CBW.fresh()
