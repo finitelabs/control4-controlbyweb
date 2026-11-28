@@ -1,4 +1,5 @@
 import asyncio
+import ssl
 
 import pytest
 from conftest import get, xml_values
@@ -27,6 +28,16 @@ async def test_https_serves_the_same_module(mock):
     await get(inst, "/state.xml?relay2=1")
     r = await get(inst, "/state.json", https=True)
     assert r.status == 200 and r.json()["relay2"] == "1"
+
+
+async def test_https_negotiates_tls_1_2(mock):
+    inst = await mock("x410-e", https_port=0)
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    _, writer = await asyncio.open_connection("127.0.0.1", inst.https_port, ssl=ctx)
+    assert writer.get_extra_info("ssl_object").version() == "TLSv1.2"
+    writer.close()
 
 
 async def test_control_api_sets_readings_and_drops_the_link(mock):
