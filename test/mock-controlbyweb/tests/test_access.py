@@ -1,3 +1,6 @@
+import asyncio
+
+import pytest
 from conftest import get, xml_values
 
 
@@ -40,3 +43,18 @@ async def test_control_api_sets_readings_and_drops_the_link(mock):
     assert (await get(inst, "/state.xml")).status == 200
     assert "actions" in (await get(inst, "/_mock")).json()
     assert (await get(inst, "/_mock/state")).json()["model"] == "X-405"
+
+
+async def test_down_holds_requests_open_without_answering(mock):
+    inst = await mock("x410-e")
+    await get(inst, "/_mock/down")
+    reader, writer = await asyncio.open_connection("127.0.0.1", inst.port)
+    writer.write(b"GET /state.xml HTTP/1.1\r\nHost: module\r\n\r\n")
+    await writer.drain()
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(reader.read(1), 0.5)
+    assert not reader.at_eof()
+    await get(inst, "/_mock/up")
+    assert await asyncio.wait_for(reader.read(1), 1.0) == b""
+    writer.close()
+    assert (await get(inst, "/state.xml")).status == 200

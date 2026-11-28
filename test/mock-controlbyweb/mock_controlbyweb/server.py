@@ -139,6 +139,7 @@ class Instance:
                 lines = head.decode("latin-1").split("\r\n")
                 parts = lines[0].split(" ")
                 if self.down and not (len(parts) > 1 and parts[1].startswith("/_mock")):
+                    await self.silent(reader)
                     break
                 headers = {}
                 for line in lines[1:]:
@@ -159,6 +160,18 @@ class Instance:
                 await writer.wait_closed()
             except (ConnectionError, ssl.SSLError):
                 pass
+
+    async def silent(self, reader):
+        """Hold a request unanswered while down, as a module off the network would."""
+        while self.down:
+            try:
+                data = await asyncio.wait_for(reader.read(4096), 0.1)
+            except asyncio.TimeoutError:
+                continue
+            except ConnectionError:
+                return
+            if not data:
+                return
 
     def authorized(self, headers):
         if not self.password:
@@ -236,7 +249,7 @@ class Instance:
                     "actions": {
                         "/_mock/state": "the module's readings, pulses and pending pulse times",
                         "/_mock/set?<tag>=<value>": "set readings as the field would",
-                        "/_mock/down": "stop answering (a dropped link)",
+                        "/_mock/down": "hold module requests unanswered (a module off the network)",
                         "/_mock/up": "answer again",
                         "/_mock/remote": "the Remote Services link: connects, ACKs, sends",
                     }
