@@ -119,11 +119,31 @@ function M.turnedOn(form, server, port)
   return changed
 end
 
+--- The fields a turn on changes, which a restore sets back.
+local CHANGED = { ENABLED, VERSION, CLIENT_CERT, HOST, PORT, INTERVAL }
+
+--- The Remote Services fields a turn on changes, as the module serves them now.
 --- @param form SetupForm
+--- @return table<string, string> saved
+function M.saved(form)
+  local saved = {}
+  for _, name in ipairs(CHANGED) do
+    saved[name] = form[name]
+  end
+  return saved
+end
+
+--- The form with the Remote Services fields set back to `saved`.
+--- @param form SetupForm
+--- @param saved table<string, string>
 --- @return SetupForm
-function M.turnedOff(form)
+function M.restored(form, saved)
   local changed = CopyTable(form)
-  changed[ENABLED] = "0"
+  for _, name in ipairs(CHANGED) do
+    if saved[name] ~= nil then
+      changed[name] = saved[name]
+    end
+  end
   return changed
 end
 

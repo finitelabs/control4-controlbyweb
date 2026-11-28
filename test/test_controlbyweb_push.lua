@@ -327,7 +327,19 @@ do
   expected.gen1_modbusMode = nil
   T.eq("every other field is sent as served, the disabled one left out", submit.fields, expected)
   T.eq("it waits for the module", Properties["Push Status"], WAITING)
-  T.eq("and remembers it turned it on", CBW_persisted(), { module = "192.0.2.10", server = "192.0.2.1", port = 9100 })
+  T.eq("and remembers it turned it on", CBW_persisted(), {
+    module = "192.0.2.10",
+    server = "192.0.2.1",
+    port = 9100,
+    saved = {
+      gen1_remoteServicesEnabled = "0",
+      gen1_rmtSrvHostName = "devices.controlbyweb.cloud",
+      gen1_rmtSrvPort = "8000",
+      gen1_rmtSrvInterval = "30",
+      gen1_rmtSrvVersion = "2",
+      gen1_rmtSrvUseClientCert = "1",
+    },
+  })
 
   linkAndSend(LINK, connectionAndState(module))
   CBW.clock.run(3 * 60000)
@@ -420,25 +432,80 @@ do
   )
 end
 
-T.section("Poll mode turns off only what the driver turned on")
-do
-  local module = listening()
-  Properties["Connection Mode"] = "Poll"
-  OnPropertyChanged("Connection Mode")
-  T.eq("what it turned on is turned off", module.form.gen1_remoteServicesEnabled, "0")
-  T.eq("and forgotten", CBW_persisted(), nil)
+--- The Remote Services fields a turn on changes, as the module has them.
+--- @param module table
+--- @return table
+local function remoteServices(module)
+  local f = module.form
+  return {
+    f.gen1_remoteServicesEnabled,
+    f.gen1_rmtSrvHostName,
+    f.gen1_rmtSrvPort,
+    f.gen1_rmtSrvInterval,
+    f.gen1_rmtSrvVersion,
+    f.gen1_rmtSrvUseClientCert,
+  }
+end
 
-  module = listening()
-  module.form.gen1_rmtSrvHostName = "203.0.113.5"
-  Properties["Connection Mode"] = "Poll"
+--- What a new module has, with a 45 minute interval.
+local ORIGINAL = { "0", "devices.controlbyweb.cloud", "8000", "45", "2", "1" }
+
+--- A fresh item in Push mode whose module has a 45 minute interval, turned on by the driver.
+--- @return table module
+local function turnedOn()
+  CBW.fresh()
+  CBW.server.reset()
+  local module = CBW.Module.new("x410-e")
+  module.form.gen1_rmtSrvInterval = "45"
+  CBW.load(IP)
+  return module
+end
+
+--- @param mode string
+local function setMode(mode)
+  Properties["Connection Mode"] = mode
   OnPropertyChanged("Connection Mode")
+end
+
+T.section("Poll mode sets back only what the driver turned on")
+do
+  local module = turnedOn()
+  T.eq("the driver turned it on", remoteServices(module), { "1", "192.0.2.1", "9100", "1", "1", "0" })
+  setMode("Poll")
+  T.eq("Poll sets all six back as they were", remoteServices(module), ORIGINAL)
+  T.eq("and forgets them", CBW_persisted(), nil)
+
+  module = turnedOn()
+  Properties["Push Port"] = "9200"
+  OnPropertyChanged("Push Port")
+  T.eq("a new Push Port moves it", module.form.gen1_rmtSrvPort, "9200")
+  setMode("Poll")
+  T.eq("and Poll still sets back what the module had first", remoteServices(module), ORIGINAL)
+
+  module = turnedOn()
+  module.form.gen1_rmtSrvHostName = "203.0.113.5"
+  setMode("Poll")
   T.eq("one the integrator set elsewhere since is left on", module.form.gen1_remoteServicesEnabled, "1")
   T.eq("and forgotten", CBW_persisted(), nil)
 
-  module = listening()
+  module = turnedOn()
   CBW.reload("restart")
   CBW.load({ ["IP Address"] = "192.0.2.10" })
-  T.eq("a start in Poll mode turns off what it turned on", module.form.gen1_remoteServicesEnabled, "0")
+  T.eq("a start in Poll mode sets back what it turned on", remoteServices(module), ORIGINAL)
+end
+
+T.section("Removing the driver")
+do
+  local module = turnedOn()
+  CBW.reload("update")
+  CBW.load(IP)
+  T.eq("an update leaves it on", module.form.gen1_remoteServicesEnabled, "1")
+  OnDriverRemovedFromProject()
+  T.eq("removing it sets back what it turned on", remoteServices(module), ORIGINAL)
+
+  local submits = #module.submits
+  OnDriverRemovedFromProject()
+  T.eq("and nothing it did not", #module.submits, submits)
 end
 
 T.finish()

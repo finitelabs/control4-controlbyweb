@@ -93,8 +93,9 @@ local PUSH_SETUP_WAIT_MS = 2 * ONE_MINUTE
 
 local PUSH_SETUP_TIMER = "PushSetup"
 
---- The persist key for the Remote Services the driver turned on: { module, server, port }. Poll
---- mode turns off only these.
+--- The persist key for the Remote Services the driver turned on: { module, server, port, saved },
+--- with `saved` the Remote Services fields as the module served them before. Poll mode and removing
+--- the driver set back only these.
 local SETUP_PERSIST_KEY = "RemoteServicesTurnedOn"
 
 --- Temperature scale names by the letter a module gives after a reading.
@@ -647,9 +648,11 @@ local function turnOnRemoteServices()
       if current.enabled and not mine then
         return reject("it sends to " .. current.host)
       end
+      -- A move of what the driver turned on keeps what the module had before it
+      local saved = mine and ours.saved or setup.saved(form)
       return module:write(setup.turnedOn(form, server, port)):next(function()
         log:info("Turned on the module's Remote Services, to %s port %d", server, port)
-        persist:set(SETUP_PERSIST_KEY, { module = host, server = server, port = port })
+        persist:set(SETUP_PERSIST_KEY, { module = host, server = server, port = port, saved = saved })
       end)
     end)
     :next(function()
@@ -669,10 +672,10 @@ local function turnOnRemoteServices()
     end)
 end
 
---- Turns the module's Remote Services off once, only when the driver turned it on and it still
---- sends where the driver set it.
-local function turnOffRemoteServices()
-  log:trace("turnOffRemoteServices()")
+--- Sets the module's Remote Services back to what it had before the driver turned it on, once,
+--- only when the driver turned it on and it still sends where the driver set it.
+local function restoreRemoteServices()
+  log:trace("restoreRemoteServices()")
   local ours = persist:get(SETUP_PERSIST_KEY)
   if not gInitialized or type(ours) ~= "table" or not api:isConfigured() then
     return
@@ -689,13 +692,13 @@ local function turnOffRemoteServices()
         persist:delete(SETUP_PERSIST_KEY)
         return
       end
-      return module:write(setup.turnedOff(form)):next(function()
-        log:info("Turned off the module's Remote Services")
+      return module:write(setup.restored(form, ours.saved or {})):next(function()
+        log:info("Set the module's Remote Services back as it was")
         persist:delete(SETUP_PERSIST_KEY)
       end)
     end)
     :next(nil, function(reason)
-      log:warn("Couldn't turn off the module's Remote Services (%s)", tostring(reason))
+      log:warn("Couldn't set the module's Remote Services back (%s)", tostring(reason))
     end)
 end
 
@@ -704,7 +707,7 @@ local function setRemoteServices()
   if Properties["Connection Mode"] == "Push" then
     turnOnRemoteServices()
   else
-    turnOffRemoteServices()
+    restoreRemoteServices()
   end
 end
 
@@ -1157,6 +1160,12 @@ end
 --#ifdef DRIVERCENTRAL
 OnDriverLateInit = diagnostics:wrapLateInit(OnDriverLateInit)
 --#endif
+
+--- Removing the driver sets back the module's Remote Services it turned on. An update does not.
+function OnDriverRemovedFromProject()
+  log:trace("OnDriverRemovedFromProject()")
+  restoreRemoteServices()
+end
 
 function OnDriverDestroyed()
   log:trace("OnDriverDestroyed()")

@@ -108,8 +108,8 @@ module's [`Username`](#username) and [`Password`](#password). It does this
 through the module's own setup pages, which ControlByWeb does not publish for
 other systems to use, so it may not work on every module. It leaves Remote
 Services alone when the module already sends to another server, such as
-ControlByWeb's cloud. Setting Connection Mode back to `Poll` turns Remote
-Services off again, only if the driver turned it on.
+ControlByWeb's cloud. Setting Connection Mode back to `Poll`, or deleting the
+driver, sets Remote Services back as it was, only if the driver turned it on.
 
 If the module has not connected two minutes later,
 [`Push Status`](#push-status-read-only) shows
