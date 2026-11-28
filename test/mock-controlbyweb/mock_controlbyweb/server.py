@@ -276,7 +276,9 @@ class Instance:
             elif action == "remote":
                 body = self.remote.status() if self.remote else {"enabled": False}
             else:
-                return response(200, json.dumps({"error": "no such action"}).encode(), "text/json")
+                return response(
+                    200, json.dumps({"error": "no such action"}).encode(), "application/json"
+                )
         except KeyError as e:
             body = {"error": f"no such reading: {e.args[0]}"}
         return response(200, json.dumps(body).encode(), "application/json")
