@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import re
 import ssl
 import sys
 from pathlib import Path
@@ -98,8 +99,6 @@ async def get(inst, target, password=None, https=False, read_all=False):
 
 
 def xml_values(text):
-    import re
-
     return dict(re.findall(r"<(\w+)>([^<]*)</\1>", text))
 
 
