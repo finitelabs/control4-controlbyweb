@@ -131,8 +131,8 @@ function Module:commands()
   return list
 end
 
---- Runs a command's parameters in order, as the mock does: relayNState or relayN, digitalION,
---- and pulseTimeN.
+--- Runs a command's parameters in order, as the mock does: relayNState, relayN or the original
+--- WebRelay's relayState, digitalION, and pulseTimeN.
 --- @param order string[]
 --- @param query table<string, string>
 function Module:apply(order, query)
@@ -140,6 +140,9 @@ function Module:apply(order, query)
     local raw = query[key]
     local index = key:match("^relay(%d+)State$") or key:match("^relay(%d+)$")
     local tag = index and (self.values["relay" .. index] and "relay" .. index or "relay" .. index .. "state")
+    if key == "relayState" then
+      tag = "relaystate"
+    end
     if tag and self.values[tag] then
       if raw == "0" or raw == "1" then
         self.values[tag] = raw

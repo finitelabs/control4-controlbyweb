@@ -1,6 +1,7 @@
 -- Reads a ControlByWeb state page into the points the driver shows. A module reports each input
 -- and output as one tag: relay1, digitalInput2 and oneWireSensor1 on the 400 Series, relay1state
--- and input1state on the older numbered models. Every point keeps the connection key, variable
+-- and input1state on the older numbered models, with sensor1temp or sensor1 for a temperature, and
+-- relaystate and inputstate on the original WebRelay. Every point keeps the connection key, variable
 -- name and type the earlier ControlByWeb driver gave it, since projects refer to them.
 
 require("drivers-common-public.global.lib")
@@ -14,6 +15,8 @@ M.Dialect = {
   SERIES_400 = "400",
   --- Older numbered models such as the XW-210-I: relay1state, input1state, relay1State=1.
   NUMBERED = "numbered",
+  --- The original WebRelay, with one relay: relaystate, inputstate, relayState=1.
+  ORIGINAL = "original",
 }
 
 --- @enum ControlByWebPointKind
@@ -69,6 +72,10 @@ local KINDS = {
 --- Tag names that mean the same point as another kind.
 --- @type table<string, ControlByWebPointKind>
 local ALIASES = { input = M.Kind.INPUT, time = M.Kind.CLOCK }
+
+--- The original WebRelay's tags, each its model's only point of that kind.
+--- @type table<string, ControlByWebPointKind>
+local ORIGINAL_TAGS = { relaystate = M.Kind.RELAY, inputstate = M.Kind.INPUT }
 
 --- Kinds a module reports with no number.
 --- @type table<ControlByWebPointKind, boolean>
@@ -126,12 +133,32 @@ function M.reading(text)
   return tonumber_expect_period(number), not IsEmpty(unit) and unit or nil
 end
 
+--- The name and number a tag reports a point under, in any model's form.
+--- @param tag string
+--- @return string? name
+--- @return string? index
+local function nameAndIndex(tag)
+  if ORIGINAL_TAGS[tag] ~= nil then
+    return ORIGINAL_TAGS[tag], "1"
+  end
+  local index = tag:match("^sensor(%d+)temp$") or tag:match("^sensor(%d+)$")
+  if index ~= nil then
+    return M.Kind.SENSOR, index
+  end
+  local name, numbered = tag:match("^(%a+)(%d+)state$")
+  if name ~= nil then
+    return name, numbered
+  end
+  return tag:match("^(%a+)(%d*)$")
+end
+
 --- The point a tag names, or nil for a tag the driver does not show.
 --- @param tag string
 --- @param text string
+--- @param units string? The unit the page gives its temperatures in, for a reading without one.
 --- @return ControlByWebPoint? point
-function M.point(tag, text)
-  local name, index = tag:gsub("(.+%d+)state$", "%1"):match("^([a-zA-Z]+)(%d*)$")
+function M.point(tag, text, units)
+  local name, index = nameAndIndex(tag)
   if name == nil then
     return nil
   end
@@ -141,6 +168,9 @@ function M.point(tag, text)
     return nil
   end
   local number, unit = M.reading(text)
+  if kind == M.Kind.SENSOR and number ~= nil and unit == nil and not IsEmpty(units) then
+    unit = units
+  end
   return {
     tag = tag,
     kind = kind,
@@ -167,7 +197,12 @@ function M.parse(datavalues)
       text = "" -- an empty element parses as a table
     end
     table.insert(tags, { tag = tag, text = tostring(text) })
-    if tag:match("%dstate$") then
+  end
+  for _, entry in ipairs(tags) do
+    if ORIGINAL_TAGS[entry.tag] ~= nil then
+      dialect = M.Dialect.ORIGINAL
+      break
+    elseif entry.tag:match("%dstate$") then
       dialect = M.Dialect.NUMBERED
     end
   end
@@ -175,9 +210,10 @@ function M.parse(datavalues)
   table.sort(tags, function(a, b)
     return a.tag < b.tag
   end)
+  local units = datavalues and type(datavalues.units) == "string" and datavalues.units or nil
   local points = {}
   for _, entry in ipairs(tags) do
-    local point = M.point(entry.tag, entry.text)
+    local point = M.point(entry.tag, entry.text, units)
     if point ~= nil then
       table.insert(points, point)
     end

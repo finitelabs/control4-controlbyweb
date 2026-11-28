@@ -183,7 +183,7 @@ end
 
 --- The query that sets a relay or digital I/O, in the form the module's dialect documents: relayN on
 --- the 400 Series, relayNState on the numbered models and before the module first answers, as both
---- take it. Digital I/O takes digitalION.
+--- take it, and relayState on the original WebRelay. Digital I/O takes digitalION.
 --- @param kind ControlByWebPointKind
 --- @param index string
 --- @param value string
@@ -194,6 +194,8 @@ local function command(kind, index, value, dialect)
     return string.format("digitalIO%s=%s", index, value)
   elseif dialect == points.Dialect.SERIES_400 then
     return string.format("relay%s=%s", index, value)
+  elseif dialect == points.Dialect.ORIGINAL then
+    return string.format("relayState=%s", value)
   end
   return string.format("relay%sState=%s", index, value)
 end
@@ -229,7 +231,8 @@ function Api:pulse(index, seconds)
   log:debug("Pulsing relay%s for %s", index, seconds or "the module's pulse time")
   local query = command(points.Kind.RELAY, index, "2", self._dialect)
   if seconds ~= nil and seconds > 0 then
-    query = string.format("pulseTime%s=%s&%s", index, tostring_return_period(seconds), query)
+    local time = self._dialect == points.Dialect.ORIGINAL and "pulseTime" or ("pulseTime" .. index)
+    query = string.format("%s=%s&%s", time, tostring_return_period(seconds), query)
   end
   return self:_state(query)
 end

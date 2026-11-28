@@ -188,6 +188,54 @@ do
   T.eq("Trigger sends its time ahead of the pulse", module:commands(), { "pulseTime1=0.5&relay1State=2" })
 end
 
+T.section("A WebRelay-10 temperature sensor")
+do
+  CBW.fresh()
+  CBW.Module.new("webrelay-10")
+  CBW.load(IP)
+  T.truthy("sensor 1 has a connection", CBW.bindingId("Temperature 1"))
+  T.eq("its variable", Variables["Sensor 1 Temp"], "69.8")
+  local told = lastTold("Temperature 1")
+  T.eq(
+    "it is told its temperature in the page's unit",
+    { told.command, told.params.VALUE, told.params.SCALE },
+    { "VALUE_CHANGED", 69.8, "FAHRENHEIT" }
+  )
+end
+
+T.section("An XW-210-I temperature sensor")
+do
+  CBW.fresh()
+  CBW.Module.new("xw-210-i")
+  CBW.load(IP)
+  T.eq("its variable", Variables["Sensor 1 Temp"], "70.1")
+  local told = lastTold("Temperature 1")
+  T.eq(
+    "it is told its temperature in the page's unit",
+    { told.command, told.params.VALUE, told.params.SCALE },
+    { "VALUE_CHANGED", 70.1, "FAHRENHEIT" }
+  )
+end
+
+T.section("Relay commands on the original WebRelay")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("webrelay-original")
+  CBW.load(IP)
+  T.eq("it connects", Properties["Driver Status"], "Connected")
+  T.truthy("input 1 has a connection", CBW.bindingId("Input 1"))
+  module.requests = {}
+  send("Relay 1", "ON")
+  T.eq("On", module:commands(), { "relayState=1" })
+  T.eq("and its variable follows", Variables["Relay 1 State"], "1")
+  module.requests = {}
+  send("Relay 1", "TOGGLE")
+  T.eq("an on relay is turned off", module:commands(), { "relayState=0" })
+  module.requests = {}
+  send("Relay 1", "TRIGGER", { TIME = "500" })
+  T.eq("Trigger sends its time ahead of the pulse", module:commands(), { "pulseTime=0.5&relayState=2" })
+end
+
 T.section("Digital I/O commands")
 do
   CBW.fresh()

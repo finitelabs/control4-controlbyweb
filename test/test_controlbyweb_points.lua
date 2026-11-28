@@ -94,24 +94,226 @@ do
   T.eq("vin is the supply voltage", p["Voltage Input"].number, 9.577)
 end
 
-T.section("Every profile reads without an error")
+T.section("The points each profile reports")
 do
-  for _, profile in ipairs({
-    "webrelay-10",
-    "webrelay-400",
-    "webrelay-original",
-    "x400-expansion",
-    "x401",
-    "x405",
-    "x410-e",
-    "x412",
-    "x418",
-    "x420",
-    "xw-210-i",
-  }) do
-    local ok, state = pcall(stateOf, profile)
-    T.truthy(profile, ok and type(state.points) == "table", state)
+  --- Each point as kind, number, reading and unit, in the order the driver shows them.
+  --- @param profile string
+  --- @return string dialect
+  --- @return string[] points
+  local function summary(profile)
+    local state = stateOf(profile)
+    local list = {}
+    for _, point in ipairs(state.points) do
+      table.insert(
+        list,
+        string.format("%s%s=%s%s", point.kind, point.index, point.text, point.unit and (" " .. point.unit) or "")
+      )
+    end
+    return state.dialect, list
   end
+  local sensors = {}
+  for i = 3, 8 do
+    table.insert(sensors, "oneWireSensor" .. i .. "=x.x")
+  end
+  for profile, expected in pairs({
+    ["webrelay-10"] = {
+      "numbered",
+      {
+        "count1=0",
+        "count2=0",
+        "digitalInput1=0",
+        "digitalInput2=0",
+        "relay10=0",
+        "relay1=0",
+        "relay2=0",
+        "relay3=0",
+        "relay4=0",
+        "relay5=0",
+        "relay6=0",
+        "relay7=0",
+        "relay8=0",
+        "relay9=0",
+        "oneWireSensor1=69.8 F",
+        "oneWireSensor2=H41.2",
+        sensors[1],
+        sensors[2],
+        sensors[3],
+        sensors[4],
+        sensors[5],
+        sensors[6],
+        "utcTime=1795800000",
+      },
+    },
+    ["webrelay-400"] = { "400", { "digitalInput1=0", "relay1=0", "utcTime=1795800000", "vin=24.1 V V" } },
+    ["webrelay-original"] = { "original", { "digitalInput1=0", "relay1=0" } },
+    ["x400-expansion"] = {
+      "400",
+      {
+        "digitalInput1=0",
+        "digitalInput2=0",
+        "digitalInput3=0",
+        "digitalInput4=0",
+        "digitalInput5=0",
+        "digitalInput6=0",
+        "digitalInput7=0",
+        "digitalInput8=0",
+        "oneWireSensor1=72.5 F F",
+        "register1=0",
+        "register2=0",
+        "relay1=0",
+        "relay2=0",
+        "relay3=0",
+        "relay4=0",
+        "relay5=0",
+        "relay6=0",
+        "relay7=0",
+        "relay8=0",
+        "utcTime=1795800000",
+        "vin=24.1 V V",
+      },
+    },
+    ["x401"] = {
+      "400",
+      {
+        "count1=0.00",
+        "digitalInput1=0",
+        "digitalInput2=0",
+        "frequency1=0.00",
+        "onTime1=0.00",
+        "oneWireSensor1=68.0 F F",
+        "oneWireSensor2=x.x",
+        "register1=0",
+        "relay1=0",
+        "relay2=0",
+        "totalOnTime1=0.00",
+        "utcTime=1795800000",
+        "vin=24.1 V V",
+      },
+    },
+    ["x405"] = {
+      "400",
+      {
+        "oneWireSensor1=68.4 F F",
+        "oneWireSensor2=41.5 % %",
+        "oneWireSensor3=20.2 C C",
+        "oneWireSensor4=x.x",
+        "utcTime=1795800000",
+        "vin=24.1 V V",
+      },
+    },
+    ["x410-e"] = {
+      "400",
+      {
+        "digitalInput1=0",
+        "digitalInput2=0",
+        "digitalInput3=0",
+        "digitalInput4=1",
+        "oneWireSensor1=71.6 F F",
+        "register1=0",
+        "relay1=0",
+        "relay2=0",
+        "relay3=0",
+        "relay4=0",
+        "utcTime=1795800000",
+        "vin=1.9 V V",
+      },
+    },
+    ["x412"] = {
+      "400",
+      {
+        "analogInput1=4.96",
+        "analogInput2=4.96",
+        "analogInput3=4.97",
+        "analogInput4=0.00",
+        "relay1=0",
+        "relay2=0",
+        "relay3=0",
+        "relay4=0",
+        "utcTime=1795800000",
+        "vin=24.1 V V",
+      },
+    },
+    ["x418"] = {
+      "400",
+      {
+        "analogInput1=0.00",
+        "analogInput2=1.25",
+        "analogInput3=2.50",
+        "analogInput4=3.75",
+        "analogInput5=5.00",
+        "analogInput6=6.25",
+        "analogInput7=7.50",
+        "analogInput8=10.00",
+        "utcTime=1795800000",
+        "vin=24.1 V V",
+      },
+    },
+    ["x420"] = {
+      "400",
+      {
+        "digitalIO1=0",
+        "digitalIO2=0",
+        "digitalIO3=1",
+        "digitalIO4=0",
+        "frequencyInput=0.00",
+        "utcTime=1795800000",
+        "vin=24.1 V V",
+      },
+    },
+    ["xw-210-i"] = {
+      "numbered",
+      {
+        "count1=23",
+        "digitalInput1=0",
+        "register1=0.00",
+        "register2=0.00",
+        "register3=0.00",
+        "register4=0.00",
+        "relay1=0",
+        "oneWireSensor1=70.1 F",
+        "oneWireSensor2=x.x",
+        "oneWireSensor3=x.x",
+        "oneWireSensor4=x.x",
+        "utcTime=1795800000",
+        "vin=9.577",
+      },
+    },
+  }) do
+    local dialect, list = summary(profile)
+    T.eq(profile .. ": its dialect", dialect, expected[1])
+    T.eq(profile .. ": its points", list, expected[2])
+  end
+end
+
+T.section("Temperatures and the original WebRelay's tags")
+do
+  local p = byVariable(stateOf("webrelay-10"))
+  T.eq(
+    "sensor1temp is temperature 1, in the page's unit",
+    { p["Sensor 1 Temp"].key, p["Sensor 1 Temp"].connection, p["Sensor 1 Temp"].number, p["Sensor 1 Temp"].unit },
+    { "oneWireSensor1", "Temperature 1", 69.8, "F" }
+  )
+  p = byVariable(stateOf("xw-210-i"))
+  T.eq(
+    "sensor1 is temperature 1, in the page's unit",
+    { p["Sensor 1 Temp"].key, p["Sensor 1 Temp"].connection, p["Sensor 1 Temp"].number, p["Sensor 1 Temp"].unit },
+    { "oneWireSensor1", "Temperature 1", 70.1, "F" }
+  )
+  T.eq("a reading's own unit wins over the page's", points.point("sensor1", "41.5 %", "F").unit, "%")
+  T.eq("the page's unit is not given to a port with nothing on it", points.point("sensor2", "x.x", "F").unit, nil)
+  T.eq("an alarm tag is not a point", points.point("s1Alrm", "0"), nil)
+  p = byVariable(stateOf("webrelay-original"))
+  T.eq(
+    "relaystate is relay 1",
+    { p["Relay 1 State"].key, p["Relay 1 State"].connection, p["Relay 1 State"].class },
+    { "relay1", "Relay 1", "RELAY" }
+  )
+  T.eq(
+    "inputstate is input 1",
+    { p["Input 1 State"].key, p["Input 1 State"].connection, p["Input 1 State"].class },
+    { "digitalInput1", "Input 1", "CONTACT_SENSOR" }
+  )
+  T.eq("a reboot count is not a point", points.point("rebootstate", "0"), nil)
 end
 
 T.section("Readings")
