@@ -207,18 +207,15 @@ Displays when the driver last read the module.
 
 ##### Model Number (read-only)
 
-Displays the module's model. It shows `n/a` until the module first answers, and
-`N/A` for a model that does not report it.
+Displays the module's model, or `N/A` until the module reports it.
 
 ##### Serial Number (read-only)
 
-Displays the module's serial number. It shows `n/a` until the module first
-answers, and `N/A` for a model that does not report it.
+Displays the module's serial number, or `N/A` until the module reports it.
 
 ##### Firmware Revision (read-only)
 
-Displays the module's firmware version. It shows `n/a` until the module first
-answers, and `N/A` for a model that does not report it.
+Displays the module's firmware version, or `N/A` until the module reports it.
 
 ##### Onboard Timestamp (read-only)
 
