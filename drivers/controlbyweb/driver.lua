@@ -74,6 +74,17 @@ local POLL_TIMER = "Poll"
 --- How often a module that pushes its changes is still polled, in case a push is lost.
 local PUSH_POLL_MS = 30 * ONE_SECOND
 
+--- How long a link other than the module's may send nothing, and a page may stay unfinished.
+local PUSH_IDLE_MS = ONE_MINUTE
+
+--- How often idle links and unfinished pages are looked for.
+local PUSH_SWEEP_MS = 10 * ONE_SECOND
+
+--- How many links may be open on the Push Port; a new one closes the oldest.
+local MAX_PUSH_LINKS = 4
+
+local PUSH_SWEEP_TIMER = "PushSweep"
+
 --- Temperature scale names by the letter a module gives after a reading.
 local SCALE_NAMES = { C = "CELSIUS", F = "FAHRENHEIT", K = "KELVIN" }
 
@@ -90,9 +101,19 @@ local gRefreshMs = DEFAULT_POLL_MS
 --- @type integer?
 local gPushPort = nil
 
---- What each Remote Services link has sent that is not yet a whole state page, by handle.
---- @type table<integer, string>
-local gPushBuffers = {}
+--- A link open on the Push Port.
+--- @class PushLink
+--- @field buffer string What it sent that is not yet a whole state page.
+--- @field seenAt number When it last sent anything, in C4:GetTime milliseconds.
+--- @field partialAt number? When its unfinished page began.
+--- @field openedAt integer Its place in the order links opened.
+
+--- The links open on the Push Port, by handle.
+--- @type table<integer, PushLink>
+local gPushLinks = {}
+
+--- How many links have opened, which orders them.
+local gPushOpened = 0
 
 --- The handle of the module's Remote Services link once it has sent a state page.
 --- @type integer?
@@ -477,26 +498,69 @@ local function pushLinkClosed()
   end
 end
 
---- Listens for the module's Remote Services link on the Push Port, or stops listening at 0.
-local function startPushServer()
-  log:trace("startPushServer()")
-  if gPushPort ~= nil then
-    pcall(C4.DestroyServer, C4)
+--- Closes a link on the Push Port and forgets it.
+--- @param handle integer
+local function closePushLink(handle)
+  gPushLinks[handle] = nil
+  C4:ServerCloseClient(handle)
+  if handle == gPushLink then
+    pushLinkClosed()
   end
-  gPushBuffers = {}
+end
+
+--- Closes a link other than the module's that has sent nothing for PUSH_IDLE_MS, and drops a
+--- page left unfinished that long. The module's own link may be quiet for its whole connection
+--- interval.
+local function sweepPushLinks()
+  local now = C4:GetTime()
+  for handle, link in pairs(gPushLinks) do
+    if handle ~= gPushLink and now - link.seenAt >= PUSH_IDLE_MS then
+      log:debug("Closing a Remote Services link that sent nothing")
+      closePushLink(handle)
+    elseif link.partialAt ~= nil and now - link.partialAt >= PUSH_IDLE_MS then
+      log:debug("Dropping a state page the module left unfinished")
+      link.buffer = ""
+      link.partialAt = nil
+    end
+  end
+end
+
+--- Stops listening on the Push Port.
+local function stopPushServer()
+  if gPushPort ~= nil then
+    pcall(C4.DestroyServer, C4, gPushPort)
+  end
+  gPushPort = nil
+  gPushLinks = {}
   gPushRefused = {}
+  CancelTimer(PUSH_SWEEP_TIMER)
   if gPushLink ~= nil then
     pushLinkClosed()
   end
+end
+
+--- Listens for the module's Remote Services link on the Push Port. It does not listen at 0, or
+--- for a module named by host name, as a link is told from the address it comes from.
+local function startPushServer()
+  log:trace("startPushServer()")
   local port = tointeger(Properties["Push Port"]) or 0
+  local numeric = push.isNumeric(Properties["IP Address"])
+  if port >= 1 and numeric and port == gPushPort then
+    return
+  end
+  stopPushServer()
   if port < 1 then
-    gPushPort = nil
     setPushStatus("Off")
+    return
+  end
+  if not numeric then
+    setPushStatus("Needs the module's numeric IP Address")
     return
   end
   gPushPort = port
   setPushStatus(string.format("Starting on port %d", port))
   C4:CreateServer(port, "", false)
+  SetTimer(PUSH_SWEEP_TIMER, PUSH_SWEEP_MS, sweepPushLinks, true)
 end
 
 -- ─── Connection ────────────────────────────────────────────────────────────
@@ -507,9 +571,7 @@ local function connect()
   CancelTimer(POLL_TIMER)
   if gPushLink ~= nil and not push.fromModule(gPushAddress, Properties["IP Address"]) then
     -- A link from the module set before is not this module's
-    C4:ServerCloseClient(gPushLink)
-    gPushBuffers[gPushLink] = nil
-    pushLinkClosed()
+    closePushLink(gPushLink)
   end
   gFailing = false
   gDiagnosticsAt = nil
@@ -814,10 +876,26 @@ end
 
 function OnServerConnectionStatusChanged(nHandle, nPort, strStatus)
   log:trace("OnServerConnectionStatusChanged(%s, %s, %s)", nHandle, nPort, strStatus)
-  if strStatus == "ONLINE" then
+  if gPushPort == nil or tointeger(nPort) ~= gPushPort then
     return
   end
-  gPushBuffers[nHandle] = nil
+  if strStatus == "ONLINE" then
+    local count, oldest = 0, nil
+    for handle, link in pairs(gPushLinks) do
+      count = count + 1
+      if handle ~= gPushLink and (oldest == nil or link.openedAt < gPushLinks[oldest].openedAt) then
+        oldest = handle
+      end
+    end
+    if count >= MAX_PUSH_LINKS and oldest ~= nil then
+      log:debug("Closing the oldest of %d Remote Services links", count)
+      closePushLink(oldest)
+    end
+    gPushOpened = gPushOpened + 1
+    gPushLinks[nHandle] = { buffer = "", seenAt = C4:GetTime(), openedAt = gPushOpened }
+    return
+  end
+  gPushLinks[nHandle] = nil
   if nHandle == gPushLink then
     log:info("The module's Remote Services link closed")
     pushLinkClosed()
@@ -826,18 +904,34 @@ end
 
 function OnServerDataIn(nHandle, strData, strClientAddress)
   log:trace("OnServerDataIn(%s, %d byte(s), %s)", nHandle, #tostring(strData or ""), strClientAddress)
-  if not gInitialized or not api:isConfigured() or not push.fromModule(strClientAddress, Properties["IP Address"]) then
+  local link = gPushLinks[nHandle]
+  if link == nil then
+    -- A link on another port, or one already closed
+    return
+  end
+  if not gInitialized or not api:isConfigured() then
+    -- The module links again at its next interval
+    closePushLink(nHandle)
+    return
+  end
+  if not push.fromModule(strClientAddress, Properties["IP Address"]) then
     local address = tostring(strClientAddress)
     if not gPushRefused[address] then
       gPushRefused[address] = true
       log:warn("Refusing a Remote Services link from %s; only the module at the IP Address is taken", address)
     end
-    gPushBuffers[nHandle] = nil
-    C4:ServerCloseClient(nHandle)
+    closePushLink(nHandle)
     return
   end
-  local pages, rest = push.pages((gPushBuffers[nHandle] or "") .. tostring(strData or ""))
-  gPushBuffers[nHandle] = rest
+  local now = C4:GetTime()
+  link.seenAt = now
+  local pages, rest = push.pages(link.buffer .. tostring(strData or ""))
+  link.buffer = rest
+  if rest == "" then
+    link.partialAt = nil
+  elseif pages > 0 or link.partialAt == nil then
+    link.partialAt = now
+  end
   if pages == 0 then
     return
   end
@@ -847,8 +941,7 @@ function OnServerDataIn(nHandle, strData, strClientAddress)
   end
   if gPushLink ~= nHandle then
     if gPushLink ~= nil then
-      C4:ServerCloseClient(gPushLink)
-      gPushBuffers[gPushLink] = nil
+      closePushLink(gPushLink)
     end
     log:info("The module pushes its changes; polling every %d s as well", PUSH_POLL_MS / ONE_SECOND)
     gPushLink = nHandle
@@ -928,7 +1021,7 @@ function OnDriverDestroyed()
   values:flush()
   KillAllTimers()
   if gPushPort ~= nil then
-    pcall(C4.DestroyServer, C4)
+    pcall(C4.DestroyServer, C4, gPushPort)
   end
 end
 
@@ -968,6 +1061,7 @@ end
 function OPC.IP_Address(propertyValue)
   log:trace("OPC.IP_Address(%s)", propertyValue)
   connect()
+  startPushServer()
 end
 
 function OPC.Username(propertyValue)

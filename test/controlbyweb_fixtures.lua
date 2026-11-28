@@ -261,12 +261,13 @@ function C4:GetDevicesByC4iName()
 end
 
 --- The controller's TCP server, as the driver uses it for Remote Services: the ports it listens
---- on, what it sent to each client handle, and the handles it closed.
-M.server = { ports = {}, sent = {}, closed = {} }
+--- on, what it sent to each client handle, and the handles it closed. `onCreate`, when set, runs
+--- as a server is created, as a client that links at once would.
+M.server = { ports = {}, sent = {}, closed = {}, onCreate = nil }
 
 --- Forgets what the server did.
 function M.server.reset()
-  M.server.ports, M.server.sent, M.server.closed = {}, {}, {}
+  M.server.ports, M.server.sent, M.server.closed, M.server.onCreate = {}, {}, {}, nil
 end
 
 --- What the server sent a handle, joined.
@@ -278,10 +279,13 @@ end
 
 function C4:CreateServer(port)
   table.insert(M.server.ports, port)
+  if M.server.onCreate ~= nil then
+    M.server.onCreate(port)
+  end
 end
 
-function C4:DestroyServer()
-  table.insert(M.server.ports, "destroyed")
+function C4:DestroyServer(port)
+  table.insert(M.server.ports, "destroyed " .. tostring(port))
 end
 
 function C4:ServerSend(handle, data)

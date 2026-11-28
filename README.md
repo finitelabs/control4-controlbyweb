@@ -115,7 +115,8 @@ setting. In the module's own setup pages:
 `Receiving changes from the module` once the module connects. The driver then
 reads the module less often, and still reads it in case a change is missed. Each
 module needs its own Push Port, and the driver takes changes only from the
-module at its IP Address.
+module at its IP Address, so [`IP Address`](#ip-address) must be the module's
+numeric address, not a name.
 
 ## Updating from the earlier ControlByWeb driver
 
@@ -196,10 +197,13 @@ Whether the module sends its changes:
 
 - `Receiving changes from the module`: the module is connected and sends each
   change.
+- `Starting on port N`: the driver is opening the port.
 - `Waiting for the module on port N`: the driver listens and the module has not
   connected.
 - `Port N is not available`: another driver uses the port. Set a different Push
   Port.
+- `Needs the module's numeric IP Address`: IP Address is a name. Set it to the
+  module's numeric address.
 - `Off`: Push Port is `0`.
 
 ##### Last Poll Time (read-only)

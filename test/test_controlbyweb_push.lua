@@ -1,6 +1,7 @@
 --- Remote Services push from a 400 Series module: the driver listens on the Push Port, answers
 --- each state page with ACK, reads the state at once, takes links only from the module at the IP
---- Address, and polls less often, but still polls, while the module pushes.
+--- Address, closes idle and surplus links, and polls less often, but still polls, while the
+--- module pushes.
 ---
 --- Run from the driver root:
 ---   make test
@@ -28,6 +29,22 @@ local function reads(module)
   return #module:requestsTo("/state.xml")
 end
 
+--- A client links to the Push Port.
+--- @param handle integer
+--- @param port integer?
+local function open(handle, port)
+  OnServerConnectionStatusChanged(handle, port or 9100, "ONLINE")
+end
+
+--- A client links and sends `data` from `address`.
+--- @param handle integer
+--- @param data string
+--- @param address string?
+local function linkAndSend(handle, data, address)
+  open(handle)
+  OnServerDataIn(handle, data, address or "192.0.2.10", "49152")
+end
+
 --- A fresh item listening, its server online.
 --- @param props table?
 --- @return table module
@@ -47,8 +64,10 @@ do
   T.eq("one after its connection string", { push.pages("CBW link" .. page) }, { 1, "" })
   T.eq("two at once, and what follows", { push.pages(page .. page .. "<data") }, { 2, "<data" })
   T.eq("a page cut in two waits", { push.pages("<datavalues><rel") }, { 0, "<datavalues><rel" })
-  local long = string.rep("x", push.MAX_PENDING + 1)
-  T.eq("too much without a page end is dropped", { push.pages(long) }, { 0, "" })
+  T.eq("a page's end alone is no page", select(1, push.pages("</relay1></datavalues>")), 0)
+  local long = "<datavalues>" .. string.rep("x", push.MAX_PENDING)
+  T.eq("too long an unfinished page is dropped", { push.pages(long) }, { 0, "" })
+  T.eq("of other text, only a short tail is kept", select(2, push.pages(string.rep("x", 100))), string.rep("x", 11))
 end
 
 T.section("Telling the module's address")
@@ -59,6 +78,10 @@ do
   T.truthy("an IPv6 address in brackets", push.fromModule("fd00::1", "[FD00::1]:80"))
   T.falsy("another address", push.fromModule("192.0.2.11", "192.0.2.10"))
   T.falsy("no IP Address", push.fromModule("192.0.2.10", ""))
+  T.truthy("an IPv4 address is numeric", push.isNumeric("192.0.2.10:80"))
+  T.truthy("an IPv6 address is numeric", push.isNumeric("[fd00::1]:80"))
+  T.falsy("a host name is not", push.isNumeric("module.local"))
+  T.falsy("nor a host name with a port", push.isNumeric("module.local:80"))
 end
 
 T.section("Listening on the Push Port")
@@ -76,14 +99,38 @@ do
 
   Properties["Push Port"] = "9200"
   OnPropertyChanged("Push Port")
-  T.eq("a new port closes the old server first", CBW.server.ports, { 9100, "destroyed", 9200 })
+  T.eq("a new port closes the old one first", CBW.server.ports, { 9100, "destroyed 9100", 9200 })
   OnServerStatusChanged(9100, "OFFLINE")
   T.eq("the old port going offline says nothing", Properties["Push Status"], "Starting on port 9200")
+  open(LINK, 9100)
+  OnServerDataIn(LINK, "<datavalues><relay1>1</relay1></datavalues>", "192.0.2.10", "49152")
+  T.eq("a link on the old port is not answered", CBW.server.sentTo(LINK), "")
 
   Properties["Push Port"] = "0"
   OnPropertyChanged("Push Port")
-  T.eq("0 stops listening", CBW.server.ports, { 9100, "destroyed", 9200, "destroyed" })
+  T.eq("0 stops listening on it", CBW.server.ports, { 9100, "destroyed 9100", 9200, "destroyed 9200" })
   T.eq("and says so", Properties["Push Status"], "Off")
+
+  Properties["Push Port"] = "9100"
+  OnPropertyChanged("Push Port")
+  CBW.reload("update")
+  T.eq("a driver going away stops listening", CBW.server.ports[#CBW.server.ports], "destroyed 9100")
+end
+
+T.section("A module named by host name")
+do
+  CBW.fresh()
+  CBW.server.reset()
+  CBW.Module.new("x410-e")
+  CBW.load({ ["IP Address"] = "module.local" })
+  T.eq("is not listened for", CBW.server.ports, {})
+  T.eq("and the status says why", Properties["Push Status"], "Needs the module's numeric IP Address")
+  Properties["IP Address"] = "192.0.2.10"
+  OnPropertyChanged("IP Address")
+  T.eq("a numeric address listens", CBW.server.ports, { 9100 })
+  Properties["IP Address"] = "module.local"
+  OnPropertyChanged("IP Address")
+  T.eq("and a host name again stops", CBW.server.ports, { 9100, "destroyed 9100" })
 end
 
 T.section("A state the module pushes")
@@ -91,25 +138,31 @@ do
   local module = listening()
   local before = reads(module)
   module.values.relay1 = "1"
-  OnServerDataIn(LINK, connectionAndState(module), "192.0.2.10", "49152")
+  linkAndSend(LINK, connectionAndState(module))
   T.eq("is answered ACK", CBW.server.sentTo(LINK), "ACK")
   T.eq("and the state is read at once, with units", reads(module) - before, 1)
   T.eq("which is shown", Variables["Relay 1 State"], "1")
   T.eq("the status says changes come in", Properties["Push Status"], "Receiving changes from the module")
 
   local page = module:stateXml()
-  OnServerDataIn(LINK, page:sub(1, 40), "192.0.2.10", "49152")
+  OnServerDataIn(LINK, page:sub(1, 60), "192.0.2.10", "49152")
   T.eq("half a page waits", CBW.server.sentTo(LINK), "ACK")
-  OnServerDataIn(LINK, page:sub(41), "192.0.2.10", "49152")
+  OnServerDataIn(LINK, page:sub(61), "192.0.2.10", "49152")
   T.eq("its rest is answered", CBW.server.sentTo(LINK), "ACKACK")
   OnServerDataIn(LINK, page .. page, "192.0.2.10", "49152")
   T.eq("two pages at once are answered twice", CBW.server.sentTo(LINK), "ACKACKACKACK")
+
+  OnServerDataIn(LINK, page:sub(1, 60), "192.0.2.10", "49152")
+  CBW.clock.run(70000)
+  OnServerDataIn(LINK, page:sub(61), "192.0.2.10", "49152")
+  T.eq("a page left unfinished a minute is dropped", CBW.server.sentTo(LINK), "ACKACKACKACK")
+  T.falsy("and the module's quiet link stays open", CBW.server.closed[LINK])
 end
 
 T.section("Polling while the module pushes")
 do
   local module = listening()
-  OnServerDataIn(LINK, connectionAndState(module), "192.0.2.10", "49152")
+  linkAndSend(LINK, connectionAndState(module))
   local before = reads(module)
   CBW.clock.run(30000)
   T.eq("it still polls, every 30 s", reads(module) - before, 1)
@@ -129,7 +182,7 @@ do
   CBW.clock.run(3000)
   local before = reads(module)
   module.values.relay2 = "1"
-  OnServerDataIn(LINK, connectionAndState(module), "192.0.2.10", "49152")
+  linkAndSend(LINK, connectionAndState(module))
   T.eq("adds no read beside it", reads(module), before)
   module:release()
   T.eq("reads again once it is answered", reads(module), before + 1)
@@ -141,8 +194,8 @@ do
   local module = listening({ ["IP Address"] = "192.0.2.10", ["Log Mode"] = "Print" })
   local before = reads(module)
   local _, _, output = T.capture(function()
-    OnServerDataIn(LINK, connectionAndState(module), "192.0.2.99", "49152")
-    OnServerDataIn(LINK + 1, connectionAndState(module), "192.0.2.99", "49153")
+    linkAndSend(LINK, connectionAndState(module), "192.0.2.99")
+    linkAndSend(LINK + 1, connectionAndState(module), "192.0.2.99")
   end)
   T.eq("is not answered", CBW.server.sentTo(LINK), "")
   T.truthy("is closed", CBW.server.closed[LINK])
@@ -152,10 +205,52 @@ do
   T.eq("and leaves the status", Properties["Push Status"], "Waiting for the module on port 9100")
 end
 
+T.section("A link before the driver has started")
+do
+  CBW.fresh()
+  CBW.server.reset()
+  local module = CBW.Module.new("x410-e")
+  local port
+  CBW.server.onCreate = function(listened)
+    CBW.server.onCreate = nil
+    port = listened
+    linkAndSend(LINK, connectionAndState(module), "192.0.2.99")
+  end
+  local _, _, output = T.capture(function()
+    CBW.load({ ["IP Address"] = "192.0.2.10", ["Log Mode"] = "Print" })
+  end)
+  T.eq("comes on the port it listens on", port, 9100)
+  T.eq("is not answered", CBW.server.sentTo(LINK), "")
+  T.truthy("is closed", CBW.server.closed[LINK])
+  T.excludes("and is not logged as refused", output, "Refusing")
+  OnServerStatusChanged(9100, "ONLINE")
+  _, _, output = T.capture(function()
+    linkAndSend(LINK + 1, connectionAndState(module), "192.0.2.99")
+  end)
+  T.contains("and is not remembered: a later one from its address is refused", output, "Refusing")
+end
+
+T.section("Idle and surplus links")
+do
+  local module = listening()
+  linkAndSend(LINK, connectionAndState(module))
+  open(20)
+  CBW.clock.run(70000)
+  T.truthy("a link that sends nothing for a minute is closed", CBW.server.closed[20])
+  T.falsy("the module's link is not", CBW.server.closed[LINK])
+
+  for handle = 30, 33 do
+    open(handle)
+  end
+  T.truthy("a fifth link closes the oldest", CBW.server.closed[30])
+  T.falsy("and leaves the module's", CBW.server.closed[LINK])
+  T.falsy("and the others", CBW.server.closed[31])
+end
+
 T.section("The module the IP Address names changes")
 do
   local module = listening({ ["IP Address"] = "192.0.2.10:80" })
-  OnServerDataIn(LINK, connectionAndState(module), "192.0.2.10", "49152")
+  linkAndSend(LINK, connectionAndState(module))
   T.eq("a port on the IP Address still takes the module's link", CBW.server.sentTo(LINK), "ACK")
 
   Properties["Password"] = "secret"

@@ -10,29 +10,30 @@ local M = {}
 --- finishing one is not a module: what it sent is dropped.
 M.MAX_PENDING = 16 * 1024
 
---- The end of a state page.
+--- The start and end of a state page.
+local PAGE_START = "<datavalues>"
 local PAGE_END = "</datavalues>"
 
---- Counts the whole state pages in what a link has sent, and returns what follows the last.
+--- Counts the whole state pages in what a link has sent, and returns what may begin the next:
+--- an unfinished page, or the last few characters, which may be a page start cut in two.
 --- @param buffer string
 --- @return integer pages
 --- @return string rest
 function M.pages(buffer)
-  local pages = 0
-  local after = 1
+  local pages, at = 0, 1
   while true do
-    local _, last = buffer:find(PAGE_END, after, true)
+    local first = buffer:find(PAGE_START, at, true)
+    if first == nil then
+      return pages, buffer:sub(math.max(at, #buffer - #PAGE_START + 2))
+    end
+    local _, last = buffer:find(PAGE_END, first, true)
     if last == nil then
-      break
+      local rest = buffer:sub(first)
+      return pages, #rest > M.MAX_PENDING and "" or rest
     end
     pages = pages + 1
-    after = last + 1
+    at = last + 1
   end
-  local rest = buffer:sub(after)
-  if #rest > M.MAX_PENDING then
-    rest = ""
-  end
-  return pages, rest
 end
 
 --- An address as the controller and the IP Address property give it, for comparing: no
@@ -43,6 +44,15 @@ local function normalized(address)
   local text = tostring(address or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
   text = text:match("^%[(.-)%]:?%d*$") or text:match("^([^:]+):%d+$") or text
   return (text:gsub("^::ffff:", ""))
+end
+
+--- Whether the IP Address is a numeric address, which a link's address can be told against.
+--- @param moduleAddress string? The IP Address property.
+--- @return boolean
+function M.isNumeric(moduleAddress)
+  local module = normalized(moduleAddress)
+  return module:match("^%d+%.%d+%.%d+%.%d+$") ~= nil
+    or (module:find(":", 1, true) ~= nil and module:match("^[%x:%.]+$") ~= nil)
 end
 
 --- Whether a link came from the module the IP Address names.
