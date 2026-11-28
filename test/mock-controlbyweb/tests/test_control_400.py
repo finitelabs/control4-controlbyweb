@@ -55,6 +55,14 @@ async def test_old_parameter_form_lags_the_same_way(mock, clock):
     assert await pulse_length(inst, clock, "/state.xml?relay1=2") == 4.0
 
 
+async def test_pulse_time_sent_alone_lands_on_the_next_pulse(mock, clock):
+    inst = await mock("x410-e")
+    r = await get(inst, "/state.xml?pulseTime1=3")
+    assert r.status == 200 and inst.device.values["relay1"] == "0"
+    assert await pulse_length(inst, clock, "/state.xml?relay1=2") == 3.0
+    assert await pulse_length(inst, clock, "/state.xml?relay1=2") == 1.0
+
+
 async def test_fractional_pulse_time(mock, clock):
     inst = await mock("x410-e")
     assert await pulse_length(inst, clock, "/state.xml?pulseTime1=1.5&relay1=2") == 1.5

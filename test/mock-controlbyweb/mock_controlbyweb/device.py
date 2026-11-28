@@ -62,7 +62,7 @@ class Relay:
         self.duration = duration
         self.pulse_end = None
         self.off_after_pulse = False
-        self.pending = None  # a pulse time sent after the command waits for the next pulse
+        self.pending = None  # a pulse time sent after the command or alone waits for the next pulse
 
 
 class Device:
@@ -217,6 +217,11 @@ class Device:
             if re.fullmatch(r"(register|count|onTime|totalOnTime)\d+", tag) and tag in self.values:
                 if number(raw) is not None:
                     self.set_value(tag, raw)
+        # A pulse time with no command for its relay waits for that relay's next pulse.
+        for index, seconds in before.items():
+            relay = self.relays.get(self.relay_tag(index))
+            if relay:
+                relay.pending = seconds
 
     def _apply_numbered(self, params):
         times = {}
