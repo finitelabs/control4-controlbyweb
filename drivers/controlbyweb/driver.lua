@@ -444,7 +444,6 @@ function OnDriverInit()
   log:setLogMode(Properties["Log Mode"])
   log:trace("OnDriverInit()")
 
-  -- Converted here rather than by a src/migrations.lua hook, which would write the key at every load
   local converted = earlier.values(persist:get(VALUES_PERSIST_KEY))
   if converted ~= nil then
     log:info("Converting the earlier ControlByWeb driver's saved readings")
