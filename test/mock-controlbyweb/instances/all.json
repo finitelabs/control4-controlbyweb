@@ -59,6 +59,10 @@
         "interval_s": 60,
         "on_change": true
       }
+    },
+    {
+      "port": 18193,
+      "profile": "x417"
     }
   ]
 }

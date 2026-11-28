@@ -300,4 +300,17 @@ do
   T.eq("a restart keeps humidity 2 at its id", connections()["Humidity 2"], shown["Humidity 2"])
 end
 
+T.section("The update in place, with the module serving the names set on it")
+do
+  installEarlierDriver()
+  CBW.Module.new("x410-e", { names = true })
+  CBW.reload("update")
+  CBW.load(PROPS)
+  local shown = connections()
+  for _, binding in pairs(SAVED_BINDINGS) do
+    T.eq(binding[1] .. " keeps its name and id", shown[binding[1]], binding[3])
+  end
+  T.eq("and none takes the module's name", { shown["Door Contact"], shown["Attic Temp"] }, {})
+end
+
 T.finish()

@@ -33,6 +33,10 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Added a variable for each reading the module reports, there from the moment
   the driver starts
 - Added polling at the rate the module recommends
+- Added programming commands to set, toggle and pulse relays, to pulse a relay
+  only if it is off, and to set registers, counters and analog outputs
+- Added the names set on the module to new connections and to the commands'
+  lists
   <!-- #ifdef DRIVERCENTRAL -->
 - Added a Support Code property, a Cloud Monitoring property, Enabled by
   default, and a Diagnostics Snapshot action

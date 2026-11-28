@@ -146,6 +146,37 @@ function Api:_state(query)
     end)
 end
 
+--- A page's element names in page order, or nil for a page that is not a state page.
+--- @param body string
+--- @return string[]? tags
+local function tagOrder(body)
+  if type(body) ~= "string" or not body:find("<datavalues>", 1, true) then
+    return nil
+  end
+  local tags = {}
+  for tag in body:gmatch("<([%a_][%w_]*)[^>]*>") do
+    if tag ~= "datavalues" then
+      table.insert(tags, tag)
+    end
+  end
+  return tags
+end
+
+--- Reads the names set on the module, by state tag. Resolves an empty table for a module that
+--- names nothing or has no customState page.
+--- @return Deferred<table<string, string>, ControlByWebFailure> names
+function Api:readNames()
+  return self:_get("/customState.xml"):next(function(custom)
+    local customTags = tagOrder(custom)
+    if customTags == nil then
+      return {}
+    end
+    return self:_get("/state.xml"):next(function(state)
+      return points.names(tagOrder(state) or {}, customTags)
+    end)
+  end)
+end
+
 --- Reads the module's state, unless a read is still waiting for its answer.
 function Api:poll()
   if self._polling or not self:isConfigured() then
@@ -179,6 +210,23 @@ function Api:readDiagnostics()
   return self:_get("/diagnostics.xml"):next(function(body)
     return datavalues(body) or {}
   end)
+end
+
+--- A number as a query value: plain decimal with at most three places, URL-encoded. Nil for one
+--- that is not finite.
+--- @param value number
+--- @return string? text
+local function queryNumber(value)
+  if value ~= value or value == math.huge or value == -math.huge then
+    return nil
+  end
+  local text = string.format("%.3f", value):gsub("0+$", ""):gsub("%.$", "")
+  if text == "-0" then
+    text = "0"
+  end
+  return (text:gsub("[^%w%.%-]", function(c)
+    return string.format("%%%02X", c:byte())
+  end))
 end
 
 --- The query that sets a relay or digital I/O, in the form the module's dialect documents: relayN on
@@ -232,9 +280,23 @@ function Api:pulse(index, seconds)
   local query = command(points.Kind.RELAY, index, "2", self._dialect)
   if seconds ~= nil and seconds > 0 then
     local time = self._dialect == points.Dialect.ORIGINAL and "pulseTime" or ("pulseTime" .. index)
-    query = string.format("%s=%s&%s", time, tostring_return_period(seconds), query)
+    query = string.format("%s=%s&%s", time, queryNumber(seconds) or "", query)
   end
   return self:_state(query)
+end
+
+--- Sets a register, counter or analog output to a number: registerN, countN and analogOutputN,
+--- as the 400 Series and the numbered models take them.
+--- @param tag string The point's tag, such as register1.
+--- @param value number
+--- @return Deferred<ControlByWebState, ControlByWebFailure> state The module's state after it.
+function Api:write(tag, value)
+  log:debug("Setting %s to %s", tag, value)
+  local text = queryNumber(value)
+  if text == nil then
+    return reject({ error = string.format("%s is not a number the module takes", tostring(value)) })
+  end
+  return self:_state(string.format("%s=%s", tag, text))
 end
 
 return Api

@@ -60,8 +60,10 @@ M.Module = Module
 M.current = nil
 
 --- @param profile string
+--- @param options { names: boolean? }? With names, the module serves its customState page, so its
+--- points carry the names set on it.
 --- @return FakeModule
-function Module.new(profile)
+function Module.new(profile, options)
   local dir = M.FIXTURES .. "/" .. profile
   local state = assert(read(dir .. "/state.xml"), "no fixture for " .. profile)
   local self = setmetatable({
@@ -78,6 +80,9 @@ function Module.new(profile)
   end
   for _, page in ipairs({ "state.json", "diagnostics.xml" }) do
     self.pages["/" .. page] = read(dir .. "/" .. page)
+  end
+  if options and options.names then
+    self.pages["/customState.xml"] = read(dir .. "/customState.xml")
   end
   M.current = self
   return self
@@ -132,7 +137,7 @@ function Module:commands()
 end
 
 --- Runs a command's parameters in order, as the mock does: relayNState, relayN or the original
---- WebRelay's relayState, digitalION, and pulseTimeN.
+--- WebRelay's relayState, digitalION, pulseTimeN, and registerN, countN and analogOutputN.
 --- @param order string[]
 --- @param query table<string, string>
 function Module:apply(order, query)
@@ -152,6 +157,12 @@ function Module:apply(order, query)
         self.values[tag] = self.values[tag] == "1" and "0" or "1"
       end
     elseif key:match("^digitalIO%d+$") and self.values[key] and (raw == "0" or raw == "1") then
+      self.values[key] = raw
+    elseif
+      (key:match("^register%d+$") or key:match("^count%d+$") or key:match("^analogOutput%d+$"))
+      and self.values[key]
+      and tonumber(raw)
+    then
       self.values[key] = raw
     end
   end

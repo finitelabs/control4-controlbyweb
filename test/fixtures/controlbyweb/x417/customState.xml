@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<datavalues>
+<analogOutput1>0.00</analogOutput1>
+<damperPosition>5.00</damperPosition>
+<register1>0</register1>
+<count1>0</count1>
+<vin>24.0</vin>
+<utcTime>1795800000</utcTime>
+<timezoneOffset>-25200</timezoneOffset>
+<serialNumber>00:0C:C8:A1:00:0B</serialNumber>
+</datavalues>

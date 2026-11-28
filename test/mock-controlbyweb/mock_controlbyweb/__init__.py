@@ -4,7 +4,7 @@ Each instance answers a module's local HTTP API on its own port (and optionally 
 second port) the way its profile's API generation does:
 
   400       400 Series firmware: state.xml/.json, customState.xml/.json, diagnostics.xml/.json,
-            relayN, digitalInputN, digitalION, oneWireSensorN, analogInputN, registerN, countN,
+            relayN, digitalInputN, digitalION, oneWireSensorN, analogInputN, analogOutputN, registerN, countN,
             onTimeN, totalOnTimeN, frequencyN, frequencyInput, vin, utcTime, timezoneOffset.
   numbered  the older numbered models (WebRelay Wireless, legacy WebRelay-10): relayNstate,
             inputNstate, sensorN or sensorNtemp, units, alarms, extvarN, hightimeN.

@@ -75,7 +75,8 @@ do
   T.eq("the onboard timestamp property", Properties["Onboard Timestamp"], "1795800000")
   T.neq("the last poll time", Properties["Last Poll Time"], "n/a")
 
-  local request = module.requests[1]
+  local request = module:requestsTo("/state.xml")[1]
+  T.eq("the names set on the module are read first", module.requests[1].path, "/customState.xml")
   T.eq(
     "the login goes in a header",
     Select(request, "headers", "Authorization"),
@@ -505,6 +506,244 @@ do
   CBW.clock.run(3000)
   T.eq("loses it once the port reads a temperature", CBW.bindingId("Humidity 2"), nil)
   T.truthy("and gets a temperature connection", CBW.bindingId("Temperature 2"))
+end
+
+T.section("Connections take the names set on the module")
+do
+  CBW.fresh()
+  CBW.Module.new("x410-e", { names = true })
+  CBW.load(IP)
+  T.truthy("a named input", CBW.bindingId("Door Contact"))
+  T.truthy("a named sensor", CBW.bindingId("Attic Temp"))
+  T.truthy("an unnamed input keeps the driver's name", CBW.bindingId("Input 1"))
+  T.eq("and the named ones have no other", { CBW.bindingId("Input 4"), CBW.bindingId("Temperature 1") }, {})
+end
+
+T.section("A project's connections keep their names when the module has names")
+do
+  CBW.fresh()
+  CBW.Module.new("x410-e")
+  CBW.load(IP)
+  local input = CBW.bindingId("Input 4")
+  CBW.reload("update")
+  CBW.Module.new("x410-e", { names = true })
+  CBW.load(IP)
+  T.eq("Input 4 keeps its name and id", CBW.bindingId("Input 4"), input)
+  T.eq("and gets no second connection", CBW.bindingId("Door Contact"), nil)
+
+  CBW.fresh()
+  local named = CBW.Module.new("x410-e", { names = true })
+  CBW.load(IP)
+  local contact = CBW.bindingId("Door Contact")
+  named.pages["/customState.xml"] = nil
+  CBW.clock.run(ONE_MINUTE + 3000)
+  T.eq(
+    "a connection named on the module keeps that name when the names can't be read",
+    CBW.bindingId("Door Contact"),
+    contact
+  )
+end
+
+T.section("A module whose pages disagree gives no names")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e", { names = true })
+  module:drop("register1")
+  CBW.load(IP)
+  T.truthy("its points keep the driver's names", CBW.bindingId("Input 4"))
+end
+
+T.section("The programming commands' lists")
+do
+  CBW.fresh()
+  CBW.Module.new("x401", { names = true })
+  CBW.load(IP)
+  local relays = GetCommandParamList("Set Relay", "Relay")
+  T.eq("relays and digital I/O, with their names on the module", relays[1], "Relay 1 (Gate Opener)")
+  T.eq("every relay command lists the same", GetCommandParamList("Pulse Relay If Off", "Relay"), relays)
+  T.eq("a register", GetCommandParamList("Set Register", "Register"), { "Register 1" })
+  T.eq("another parameter has no list", GetCommandParamList("Set Relay", "State"), {})
+
+  CBW.fresh()
+  CBW.Module.new("x417", { names = true })
+  CBW.load(IP)
+  T.eq(
+    "analog outputs",
+    GetCommandParamList("Set Analog Output", "Output"),
+    { "Analog Output 1", "Analog Output 2 (Damper Position)" }
+  )
+  T.eq("a counter", GetCommandParamList("Set Counter", "Counter"), { "Counter 1" })
+end
+
+--- The commands the module was sent since `from`.
+--- @param module FakeModule
+--- @param from integer
+--- @return string[]
+local function sentSince(module, from)
+  local all = module:commands()
+  local list = {}
+  for i = from + 1, #all do
+    table.insert(list, all[i])
+  end
+  return list
+end
+
+T.section("Relay programming commands")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(IP)
+  local from = #module:commands()
+  ExecuteCommand("Set Relay", { Relay = "Relay 2", State = "On" })
+  T.eq("Set Relay turns it on", module.values.relay2, "1")
+  ExecuteCommand("Set Relay", { Relay = "Relay 2", State = "Off" })
+  ExecuteCommand("Toggle Relay", { Relay = "Relay 3" })
+  T.eq("Toggle Relay toggles it on the module", module.values.relay3, "1")
+  ExecuteCommand("Pulse Relay", { Relay = "Relay 1", Seconds = "2.5" })
+  T.eq("each as the 400 Series takes it, the pulse time ahead", sentSince(module, from), {
+    "relay2=1",
+    "relay2=0",
+    "relay3=5",
+    "pulseTime1=2.5&relay1=2",
+  })
+  from = #module:commands()
+  ExecuteCommand("Pulse Relay If Off", { Relay = "Relay 1", Seconds = "2" })
+  T.eq("Pulse Relay If Off leaves a relay that is on", sentSince(module, from), {})
+  ExecuteCommand("Pulse Relay If Off", { Relay = "Relay 4", Seconds = "" })
+  T.eq("and pulses one that is off, for the module's own time without one", sentSince(module, from), { "relay4=2" })
+  CBW.clock.run(3000)
+  from = #module:commands()
+  ExecuteCommand("Set Relay", { Relay = "Relay 9", State = "On" })
+  T.eq("a relay the module does not report is sent nothing", sentSince(module, from), {})
+end
+
+T.section("Register, counter and analog output programming commands")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x417", { names = true })
+  CBW.load(IP)
+  local from = #module:commands()
+  ExecuteCommand("Set Register", { Register = "Register 1", Value = "42" })
+  T.eq("Set Register sets it", Variables["Register 1"], "42")
+  ExecuteCommand("Set Counter", { Counter = "Counter 1", Value = "7" })
+  T.eq("Set Counter sets it", Variables["Counter 1"], "7")
+  ExecuteCommand("Set Analog Output", { Output = "Analog Output 2 (Damper Position)", Value = "3.5" })
+  T.eq("Set Analog Output sets it", Variables["Analog Output 2"], "3.5")
+  ExecuteCommand("Set Analog Output", { Output = "Analog Output 1 (A Name Since Changed)", Value = "1" })
+  T.eq("each by its tag, a choice saved under an older name still matched", sentSince(module, from), {
+    "register1=42",
+    "count1=7",
+    "analogOutput2=3.5",
+    "analogOutput1=1",
+  })
+  from = #module:commands()
+  ExecuteCommand("Set Register", { Register = "Register 1", Value = "lots" })
+  T.eq("a value that is not a number is not sent", sentSince(module, from), {})
+end
+
+--- How many lines in `output` hold `text`.
+--- @param output string
+--- @param text string
+--- @return integer
+local function linesWith(output, text)
+  local _, count = output:gsub(text:gsub("%p", "%%%0"), "")
+  return count
+end
+
+local PRINT = { ["IP Address"] = "192.0.2.10", ["Log Level"] = "4 - Debug", ["Log Mode"] = "Print" }
+
+T.section("A programming command with no module set")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(PRINT)
+  UpdateProperty("IP Address", "")
+  OnPropertyChanged("IP Address")
+  local from = #module:commands()
+  local _, _, output = T.capture(function()
+    ExecuteCommand("Set Relay", { Relay = "Relay 1", State = "On" })
+  end)
+  T.eq("says why", linesWith(output, "no IP Address is set"), 1)
+  UpdateProperty("IP Address", IP["IP Address"])
+  OnPropertyChanged("IP Address")
+  CBW.clock.run(6000)
+  T.eq("and is not sent once the module is set", sentSince(module, from), {})
+end
+
+T.section("Pulse Relay If Off twice while the first pulse is on its way")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(IP)
+  local from = #module:commands()
+  module:hold()
+  ExecuteCommand("Pulse Relay If Off", { Relay = "Relay 4" })
+  ExecuteCommand("Pulse Relay If Off", { Relay = "Relay 4" })
+  module:release()
+  T.eq("pulses once", sentSince(module, from), { "relay4=2" })
+end
+
+T.section("Programming commands before the module's first state")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  module:hold()
+  CBW.load(IP)
+  ExecuteCommand("Set Relay", { Relay = "Relay 2", State = "On" })
+  for _ = 1, 21 do
+    ExecuteCommand("Toggle Relay", { Relay = "Relay 3" })
+  end
+  T.eq("wait for it", module:commands(), {})
+  module:release()
+  local sent = module:commands()
+  T.eq("then run, the oldest dropped past twenty", #sent, 20)
+  T.eq("in order", { sent[1], sent[20] }, { "relay3=5", "relay3=5" })
+
+  CBW.fresh()
+  module = CBW.Module.new("x410-e")
+  module.down = true
+  CBW.load(PRINT)
+  ExecuteCommand("Set Relay", { Relay = "Relay 2", State = "On" })
+  local _, _, output = T.capture(function()
+    CBW.clock.run(15000)
+  end)
+  T.eq("are dropped, once, when the module does not answer", linesWith(output, "dropped"), 1)
+  module.down = false
+  CBW.clock.run(6000)
+  T.eq("and never sent", module:commands(), {})
+end
+
+T.section("Pulse times programming gives")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(PRINT)
+  local from = #module:commands()
+  local _, _, output = T.capture(function()
+    ExecuteCommand("Pulse Relay", { Relay = "Relay 1", Seconds = "5s" })
+    CBW.clock.run(3000)
+    ExecuteCommand("Pulse Relay", { Relay = "Relay 2", Seconds = "-3" })
+    CBW.clock.run(3000)
+    ExecuteCommand("Pulse Relay", { Relay = "Relay 3", Seconds = "3000000" })
+  end)
+  T.eq("are ignored when not a positive number, with a warning", linesWith(output, "not a positive number"), 2)
+  T.eq("and a day at most", linesWith(output, "longer than a day"), 1)
+  T.eq("as sent", sentSince(module, from), { "relay1=2", "relay2=2", "pulseTime3=86400&relay3=2" })
+end
+
+T.section("Values programming gives")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x417")
+  CBW.load(IP)
+  local from = #module:commands()
+  ExecuteCommand("Set Register", { Register = "Register 1", Value = "1e20" })
+  ExecuteCommand("Set Analog Output", { Output = "Analog Output 1", Value = "1.23456" })
+  ExecuteCommand("Set Counter", { Counter = "Counter 1", Value = "1e999" })
+  T.eq("go in plain decimal, and one that is not finite is not sent", sentSince(module, from), {
+    "register1=100000000000000000000",
+    "analogOutput1=1.235",
+  })
 end
 
 T.finish()
