@@ -12,7 +12,7 @@ Marketing images for the driver's DriverCentral listing. Each banner and photo i
 
 `assets/` holds what the pages share: the Finite Labs logo, `scene.js`, which draws the banners' art, and the brand's logo as `brand-mark.png`.
 
-`brand-mark.png` is ControlByWeb's white logo from the header of controlbyweb.com (https://controlbyweb.com/wp-content/uploads/2026/07/controlbyweb-cbw-logo-v1-retina.png), trimmed of its transparent margin and otherwise unedited. ControlByWeb publishes no brand kit or usage terms.
+`brand-mark.png` is ControlByWeb's white logo from the header of controlbyweb.com (https://controlbyweb.com/wp-content/uploads/2026/07/controlbyweb-cbw-logo-v1-retina.png), trimmed of its transparent margin and otherwise unedited. ControlByWeb publishes no brand kit or usage terms. `assets/cbw-module.svg` is the banners' art, a module on a DIN rail with its relays, inputs and a sensor reading, shown as their `hero` image; it embeds `brand-mark.png`, so embed it again if the logo changes.
 
 `description.md` is the listing's description, written as below. `make build` turns it into `dist/drivercentral/listing/description.html`, with `##` as the editor's section headings, for pasting into the listing. The Revisions tab comes from the build too, as `listing/revisions.html`, and the build copies the product card, banners and listing photos beside them. A tag build's drivercentral artifact holds the whole upload.
 
