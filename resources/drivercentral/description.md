@@ -11,9 +11,7 @@ Control4 connection, and each reading becomes a variable for Control4
 programming. There is nothing to set up per point.
 
 The driver talks to the module on the local network, with no cloud and no extra
-hub. It installs over the earlier ControlByWeb driver in place and keeps its
-connections, the devices bound to them, its variables, the programming that uses
-them and its settings.
+hub.
 
 ## Features
 
@@ -25,8 +23,6 @@ them and its settings.
 - Programming commands to set, toggle and pulse relays, to pulse a relay only if
   it is off, and to set registers, counters and analog outputs
 - New connections and the commands' lists take the names set on the module
-- Installs over the earlier ControlByWeb driver and keeps its connections,
-  variables, programming and settings
 - An optional secure connection to the module
 
 ## System requirements

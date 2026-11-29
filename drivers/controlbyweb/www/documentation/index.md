@@ -34,10 +34,6 @@ for each point the module reports, and removes a connection when the module no
 longer reports its point. A connection with a device bound to it is kept, so the
 binding is still there when the module reports the point again.
 
-The driver installs over the earlier ControlByWeb driver in place. Its
-connections, the devices bound to them, its variables and the programming on
-them, and its settings all carry over.
-
 # <span style="color:#004e7c">Index</span>
 
 <div style="font-size: small">
@@ -50,7 +46,6 @@ them, and its settings all carry over.
   - [DriverCentral Cloud Setup](#drivercentral-cloud-setup)
   <!-- #endif -->
   - [Driver Installation](#driver-installation)
-  - [Updating from the earlier ControlByWeb driver](#updating-from-the-earlier-controlbyweb-driver)
   - [Driver Setup](#driver-setup)
     - [Driver Properties](#driver-properties)
       - [Cloud Settings](#cloud-settings)
@@ -87,8 +82,6 @@ them, and its settings all carry over.
 - Programming commands for relays, registers, counters and analog outputs
 - New connections named as on the module
 - Polling at the rate the module recommends
-- Installs over the earlier ControlByWeb driver and keeps its connections,
-  variables and settings
 
 # <span style="color:#004e7c">Compatibility</span>
 
@@ -182,14 +175,6 @@ If it does not connect, check the address opens the module's own page in a
 browser on the same network, then set
 [`Log Mode`](#log-mode--off--print--log--print-and-log-) to `Print` and check
 the Lua output window.
-
-## Updating from the earlier ControlByWeb driver
-
-The driver replaces the earlier ControlByWeb driver of the same name. Update it
-in Composer as any driver is updated, or let the earlier driver's Automatic
-Updates install it. Each module's connections and the devices bound to them, its
-variables and the programming that uses them, and its IP Address, Username and
-Password all stay as they were.
 
 ## Driver Setup
 
