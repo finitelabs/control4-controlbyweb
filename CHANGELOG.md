@@ -22,17 +22,15 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 
 ### Added
 
-- Added the ControlByWeb driver, which installs over the earlier ControlByWeb
-  driver and keeps its connections, variables, settings and programming
-- Added support for the 400 Series and current WebRelays, the older numbered
-  models and the original WebRelay
-- Added a connection for each relay, input, digital I/O, temperature sensor and
-  humidity sensor the module reports, new ones named as on the module
-- Added a variable for each reading the module reports
-- Added programming commands to set, toggle and pulse relays, and to set
-  registers, counters and analog outputs
-- Added a Use HTTPS property to reach the module over a secure connection
+- Added the ControlByWeb driver for ControlByWeb I/O modules and WebRelays
+- Added support for the 400 Series, the current and older WebRelays and the
+  numbered models
+- Added a Control4 connection for each relay, input and temperature or humidity
+  sensor, named as on the module
+- Added relay control from programming, with on, off, toggle and timed pulses
+- Added a variable for each reading, ready for conditionals
+- Added an optional secure connection to the module
   <!-- #ifdef DRIVERCENTRAL -->
-- Added a Support Code property, a Cloud Monitoring property, Enabled by
-  default, and a Diagnostics Snapshot action
+- Added a Support Code property, Cloud Monitoring and a Diagnostics Snapshot
+  action
   <!-- #endif -->

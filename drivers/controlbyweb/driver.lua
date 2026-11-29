@@ -902,7 +902,7 @@ function OnDriverInit()
   end
   local converted = earlier.values(persist:get(VALUES_PERSIST_KEY), ids)
   if converted ~= nil then
-    log:info("Converting the earlier ControlByWeb driver's saved readings")
+    log:info("Converting saved readings to the current format")
     persist:set(VALUES_PERSIST_KEY, converted)
   end
   -- Early, so the devices bound to the connections and programming on the variables work before
