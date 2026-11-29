@@ -12,7 +12,7 @@ primary_color: '#004e7c'
 project_description: Control4 driver for ControlByWeb I/O modules and WebRelays
 project_name: control4-controlbyweb
 readme_driver_slug: controlbyweb
-repo_visibility: private
+repo_visibility: public
 stale_close_days: 14
 stale_days: 30
 stale_exempt_authors: derek-miller svc-finitelabs[bot]

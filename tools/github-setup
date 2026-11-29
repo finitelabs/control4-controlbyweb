@@ -51,7 +51,7 @@ command -v gh >/dev/null || { echo "error: gh is not installed" >&2; exit 1; }
 ORG=finitelabs
 NAME=control4-controlbyweb
 DESCRIPTION='Control4 driver for ControlByWeb I/O modules and WebRelays'
-VISIBILITY=private
+VISIBILITY=public
 REPO="$ORG/$NAME"
 
 DRIFT=0
