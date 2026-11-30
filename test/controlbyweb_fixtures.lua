@@ -364,11 +364,4 @@ function M.bindingId(name)
   return nil
 end
 
---- Saves a value as the earlier driver's persist did: JSON, base64.
---- @param key string
---- @param value table
-function M.saveAsEarlierDriver(key, value)
-  C4:PersistSetValue(key, C4:Base64Encode(JSON:encode(value)))
-end
-
 return M

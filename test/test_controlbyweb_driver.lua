@@ -375,6 +375,30 @@ do
   shiftClock(0)
 end
 
+T.section("Values that fail to restore at a Director restart")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("x410-e")
+  CBW.load(IP)
+  module.down = true
+  CBW.reload("restart")
+  local source = debug.getinfo(1, "S").source:match("^@(.*)/") or "."
+  package.preload["lib.values"] = function()
+    local values = dofile(source .. "/../src/lib/values.lua")
+    function values:restoreValues()
+      error("a record that does not restore")
+    end
+    return values
+  end
+  T.falsy("the init fails", pcall(CBW.load, IP))
+  -- Director runs the late init after a failed init
+  pcall(ShimLateInit)
+  package.preload["lib.values"] = nil
+  module.requests = {}
+  ReceivedFromProxy(CBW.bindingId("Relay 1"), "OFF", {})
+  T.eq("relay 1 still takes a command", module:commands(), { "relay1State=0" })
+end
+
 T.section("A second Trigger before the first one's off is answered")
 do
   CBW.fresh()
