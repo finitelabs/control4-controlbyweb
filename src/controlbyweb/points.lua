@@ -1,10 +1,9 @@
 -- Reads a ControlByWeb state page into the points the driver shows. A module reports each input
 -- and output as one tag: relay1, digitalInput2 and oneWireSensor1 on the 400 Series, relay1state
 -- and input1state on the older numbered models, with sensor1temp or sensor1 for a temperature, and
--- relaystate and inputstate on the original WebRelay. Every point keeps the connection key, variable
--- name and type the earlier ControlByWeb driver gave it, since projects refer to them. A sensor
--- that reads humidity ("41.5 %" on the 400 Series, "H41.2" on the WebRelay-10) is also a humidity
--- point of its own.
+-- relaystate and inputstate on the original WebRelay. A point's connection key, variable name and
+-- type stay the same across releases, since projects refer to them. A sensor that reads humidity
+-- ("41.5 %" on the 400 Series, "H41.2" on the WebRelay-10) is also a humidity point of its own.
 
 require("drivers-common-public.global.lib")
 require("lib.utils")
@@ -111,28 +110,6 @@ local SINGLE = {
 --- Variables the driver keeps about the module itself, each mirrored by the property of its name.
 --- @type string[]
 M.INFO_VARIABLES = { "Last Poll Time", "Serial Number", "Model Number", "Firmware Revision" }
-
---- The type of a variable the driver names, or nil for a name it does not use.
---- @param name string
---- @return VariableType? varType
-function M.variableType(name)
-  for _, info in ipairs(M.INFO_VARIABLES) do
-    if name == info then
-      return "STRING"
-    end
-  end
-  for kind, info in pairs(KINDS) do
-    local pattern = "^" .. info.variable:gsub("[%%%-%.%(%)%[%]%*%+%?%^%$/]", "%%%0") .. "$"
-    if SINGLE[kind] then
-      if name == info.variable then
-        return info.varType
-      end
-    elseif name:match((pattern:gsub("%%%%s", "%%d+"))) then
-      return info.varType
-    end
-  end
-  return nil
-end
 
 --- @class ControlByWebPoint
 --- @field tag string The tag the module reports it under.

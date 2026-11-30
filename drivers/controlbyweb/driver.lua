@@ -3,8 +3,7 @@
 -- Polls the module's state page (src/controlbyweb/api.lua) and shows each point it reports
 -- (src/controlbyweb/points.lua): a relay, input, digital I/O, temperature or humidity sensor as a
 -- connection, and every reading as a variable. A relay or digital I/O connection takes the relay
--- commands. It installs over the earlier ControlByWeb driver in place and keeps its connections,
--- variables and settings; src/controlbyweb/earlier.lua converts the readings that driver saved.
+-- commands.
 
 --#ifndef DRIVERCENTRAL
 DRIVER_GITHUB_REPO = "finitelabs/control4-controlbyweb"
@@ -33,14 +32,9 @@ local githubUpdater = require("lib.github-updater")
 --#endif
 
 local Api = require("controlbyweb.api")
-local earlier = require("controlbyweb.earlier")
 local points = require("controlbyweb.points")
 
---- The persist key lib.values keeps its records under, where the earlier driver kept its readings.
-local VALUES_PERSIST_KEY = "Values"
-
---- Namespace of the module's connections, keyed by point (relay1, digitalInput2), as the earlier
---- driver saved them.
+--- Namespace of the module's connections, keyed by point (relay1, digitalInput2).
 local BINDING_NS = "controlbyweb"
 
 --- How often the module is polled when it does not say, and the bounds on what it asks for.
@@ -896,15 +890,6 @@ function OnDriverInit()
   log:setLogMode(Properties["Log Mode"])
   log:trace("OnDriverInit()")
 
-  local ids = {}
-  for id, variable in pairs(C4:GetDeviceVariables(C4:GetDeviceID()) or {}) do
-    ids[variable.name] = tonumber(id)
-  end
-  local converted = earlier.values(persist:get(VALUES_PERSIST_KEY), ids)
-  if converted ~= nil then
-    log:info("Converting saved readings to the current format")
-    persist:set(VALUES_PERSIST_KEY, converted)
-  end
   -- Early, so the devices bound to the connections and programming on the variables work before
   -- the first poll. Connections first, so a failure restoring the values leaves them their handlers.
   bindings:restoreBindings()
