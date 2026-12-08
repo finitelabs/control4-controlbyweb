@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
-_commit: v0.10.7
+_commit: v0.10.9
 _src_path: git@github.com:finitelabs/control4-driver-template.git
 cloud_diagnostics: true
 dc_pid: 1007
@@ -11,6 +11,7 @@ extra_build_secrets: ''
 extra_required_checks: mock-controlbyweb
 github_org: finitelabs
 icon_style: square
+numbered_releases: false
 primary_color: '#004e7c'
 project_description: Control4 driver for ControlByWeb I/O modules and WebRelays
 project_name: control4-controlbyweb
