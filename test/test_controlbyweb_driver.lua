@@ -293,6 +293,17 @@ do
   end
 end
 
+T.section("A WebRelay-Quad swapped for another model at the same address")
+for _, profile in ipairs({ "x410-e", "xw-210-i" }) do
+  CBW.fresh()
+  CBW.Module.new("webrelay-quad")
+  CBW.load(IP)
+  local module = CBW.Module.new(profile)
+  CBW.clock.run(10000)
+  T.eq(profile .. " connects by the second poll", Properties["Driver Status"], "Connected")
+  T.eq("and is read from state.xml", #module:requestsTo("/stateFull.xml"), 1)
+end
+
 T.section("A module that garbles one answer")
 do
   CBW.fresh()

@@ -143,18 +143,21 @@ end
 --- @param query string? A command's query, without the leading &.
 --- @return Deferred<string, ControlByWebFailure> body
 function Api:_statePage(query)
+  local function fullState()
+    return self:_get(FULL_STATE_PATH):next(function(body)
+      -- Kept only while the page is there: a module without it answers with its web page
+      self._headerless = datavalues(body) ~= nil
+      return body
+    end)
+  end
   if self._headerless and query == nil then
-    return self:_get(FULL_STATE_PATH)
+    return fullState()
   end
   return self:_get(STATE_PATH .. (query and ("&" .. query) or "")):next(nil, function(failure)
     if failure.stale or not failure.headerless then
       return reject(failure)
     end
-    return self:_get(FULL_STATE_PATH):next(function(body)
-      -- Kept only once the page is there: one garbled answer must not move a module that has no such page
-      self._headerless = datavalues(body) ~= nil
-      return body
-    end)
+    return fullState()
   end)
 end
 
