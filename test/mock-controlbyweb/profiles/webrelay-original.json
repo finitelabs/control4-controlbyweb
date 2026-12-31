@@ -1,6 +1,7 @@
 {
   "model": "WebRelay",
   "api": "original",
+  "headerless": true,
   "firmware": "",
   "pulse_duration": 1.5,
   "io": [

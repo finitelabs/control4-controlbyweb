@@ -42,7 +42,10 @@ def answers(profile):
         pages["customState.xml"] = render_xml(device.state_items(custom=True), declaration)
     if device.has_diagnostics():
         pages["diagnostics.xml"] = render_xml(device.diagnostics_items(), declaration)
-    pages["profile.json"] = json.dumps({"model": device.model, "api": device.api}, indent=1) + "\n"
+    summary = {"model": device.model, "api": device.api}
+    if device.headerless:
+        summary["headerless"] = True
+    pages["profile.json"] = json.dumps(summary, indent=1) + "\n"
     return pages
 
 

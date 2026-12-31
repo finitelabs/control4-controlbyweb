@@ -1,4 +1,5 @@
 {
  "model": "WebRelay",
- "api": "original"
+ "api": "original",
+ "headerless": true
 }

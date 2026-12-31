@@ -70,6 +70,7 @@ class Device:
         self.clock = clock or RealClock()
         self.on_change = on_change or (lambda: None)
         self.api = profile.get("api", API_400)
+        self.headerless = profile.get("headerless", False)
         self.model = profile.get("model", "")
         self.firmware = str(profile.get("firmware", ""))
         self.serial = profile.get("serial", "00:0C:C8:00:00:00")

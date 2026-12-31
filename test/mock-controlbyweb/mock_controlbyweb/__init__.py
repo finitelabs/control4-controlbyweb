@@ -6,15 +6,15 @@ second port) the way its profile's API generation does:
   400       400 Series firmware: state.xml/.json, customState.xml/.json, diagnostics.xml/.json,
             relayN, digitalInputN, digitalION, oneWireSensorN, analogInputN, analogOutputN, registerN, countN,
             onTimeN, totalOnTimeN, frequencyN, frequencyInput, vin, utcTime, timezoneOffset.
-  numbered  the older numbered models (WebRelay Wireless, legacy WebRelay-10): relayNstate,
+  numbered  the older numbered models (WebRelay Wireless, legacy WebRelay-10, WebRelay-Quad): relayNstate,
             inputNstate, sensorN or sensorNtemp, units, alarms, extvarN, hightimeN.
-  original  the original single WebRelay: relaystate, inputstate, rebootstate, totalreboots,
-            replies to state.xml without HTTP headers, stateFull.xml with them.
+  original  the original single WebRelay: relaystate, inputstate, rebootstate, totalreboots.
 
 Profile schema (profiles/*.json, one module each):
 
   model             modelNumber (400) or a label for the listing.
   api               "400", "numbered" or "original".
+  headerless        true when state.xml is answered without HTTP headers, and stateFull.xml with them.
   firmware          firmwareRevision; relay modes 3 and 7 need 3.13.7.8 or later.
   serial            serialNumber.
   timezone_offset   seconds, 400 only.

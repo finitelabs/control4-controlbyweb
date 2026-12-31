@@ -51,6 +51,9 @@ M.WEB_PAGE = "<!DOCTYPE html><html><head><title>ControlByWeb</title></head><body
 --- @field requests { url: string, scheme: string, path: string, query: table<string, string>, order: string[], headers: table?, options: table? }[]
 --- @field password string? When set, the login the module asks for, as "user:password".
 --- @field down boolean When true, the module does not answer.
+--- @field headerless boolean When true, state.xml answers without HTTP headers, which the controller refuses, and
+--- stateFull.xml answers with them.
+--- @field garbled boolean When true, state.xml answers with no HTTP headers, on a module without stateFull.xml.
 --- @field httpOff boolean When true, the module answers HTTPS only, as one with HTTP turned off does.
 --- @field tlsBroken boolean When true, the module's HTTPS handshake fails.
 --- @field timeoutError string? When set, the module times out with this as lib.http's error text.
@@ -76,6 +79,8 @@ function Module.new(profile, options)
     values = {},
     pages = {},
     requests = {},
+    headerless = JSON:decode(assert(read(dir .. "/profile.json"))).headerless == true,
+    garbled = false,
     down = false,
     httpOff = false,
     tlsBroken = false,
@@ -214,6 +219,16 @@ function Module:answer(url, headers, options)
   end
   if path == "/state.xml" then
     self:apply(order, query)
+    if self.headerless or self.garbled then
+      return false,
+        {
+          error = "HTTP GET request failed; Error 1: Unsupported protocol: Received HTTP/0.9 when not allowed",
+          code = 0,
+        }
+    end
+    return true, { code = 200, headers = {}, body = self:stateXml() }
+  end
+  if path == "/stateFull.xml" and self.headerless then
     return true, { code = 200, headers = {}, body = self:stateXml() }
   end
   return true, { code = 200, headers = {}, body = self.pages[path] or M.WEB_PAGE }

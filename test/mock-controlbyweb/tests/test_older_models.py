@@ -98,3 +98,22 @@ async def test_original_no_reply_sends_nothing(mock):
     r = await get(inst, "/state.xml?relayState=1&noReply=1", read_all=True)
     assert r.raw == b""
     assert inst.device.values["relaystate"] == "1"
+
+
+async def test_quad_replies_without_headers_and_takes_each_relay(mock, clock):
+    inst = await mock("webrelay-quad")
+    r = await get(inst, "/state.xml?relay3State=1", read_all=True)
+    assert r.status is None and xml_values(r.text)["relay3state"] == "1"
+    full = await get(inst, "/stateFull.xml")
+    assert full.status == 200
+    assert xml_values(full.text) == {
+        "relay1state": "0",
+        "relay2state": "0",
+        "relay3state": "1",
+        "relay4state": "0",
+    }
+    await get(inst, "/state.xml?relay2State=2&pulseTime2=5", read_all=True)
+    tick(inst, clock, 4.9)
+    assert inst.device.values["relay2state"] == "1"
+    tick(inst, clock, 0.2)
+    assert inst.device.values["relay2state"] == "0"

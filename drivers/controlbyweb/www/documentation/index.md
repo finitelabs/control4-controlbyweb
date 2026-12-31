@@ -100,6 +100,7 @@ The driver works with these models:
 | WebRelay            | A relay and an input             |
 | WebRelay-10 Plus    | Relays and inputs                |
 | XW-210-I            | A relay, an input and sensors    |
+| WebRelay-Quad       | Relays                           |
 | WebRelay (original) | A relay and an input             |
 
 # <span style="color:#004e7c">Installer Setup</span>
