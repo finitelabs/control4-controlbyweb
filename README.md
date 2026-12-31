@@ -325,15 +325,17 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Removed
 -->
 
-## Unreleased
+## v20261231 - 2026-12-31
 
 ### Added
 
-- Added support for the WebRelay-Quad
+- Added support for the WebRelay-Quad, with a connection for each of its four
+  relays.
 
 ### Fixed
 
-- Fixed the original WebRelay showing Module not responding
+- Fixed the original WebRelay not connecting, with Driver Status staying at
+  Module not responding.
 - Fixed the Prerelease Update Channel installing an older release when a newer
   beta was out.
 - Fixed Update Drivers going back to an older release after Update Channel was
