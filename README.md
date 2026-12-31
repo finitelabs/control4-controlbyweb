@@ -79,6 +79,7 @@ The driver works with these models:
 | WebRelay            | A relay and an input             |
 | WebRelay-10 Plus    | Relays and inputs                |
 | XW-210-I            | A relay, an input and sensors    |
+| WebRelay-Quad       | Relays                           |
 | WebRelay (original) | A relay and an input             |
 
 # <span style="color:#004e7c">Installer Setup</span>
@@ -326,8 +327,13 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 
 ## Unreleased
 
+### Added
+
+- Added support for the WebRelay-Quad
+
 ### Fixed
 
+- Fixed the original WebRelay showing Module not responding
 - Fixed the Prerelease Update Channel installing an older release when a newer
   beta was out.
 - Fixed Update Drivers going back to an older release after Update Channel was

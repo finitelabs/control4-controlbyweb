@@ -1,0 +1,13 @@
+{
+  "model": "WebRelay-Quad",
+  "api": "numbered",
+  "headerless": true,
+  "firmware": "",
+  "pulse_duration": 1.5,
+  "io": [
+    ["relay1state", "0"],
+    ["relay2state", "0"],
+    ["relay3state", "0"],
+    ["relay4state", "0"]
+  ]
+}

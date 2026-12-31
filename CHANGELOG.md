@@ -18,11 +18,17 @@ Template for a new release entry (copy below the heading, fill in, uncomment):
 - Removed
 -->
 
-<!-- #ifdef OSS -->
-
 ## Unreleased
 
+### Added
+
+- Added support for the WebRelay-Quad
+
 ### Fixed
+
+- Fixed the original WebRelay showing Module not responding
+
+<!-- #ifdef OSS -->
 
 - Fixed the Prerelease Update Channel installing an older release when a newer
   beta was out.

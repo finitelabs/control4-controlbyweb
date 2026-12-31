@@ -197,7 +197,7 @@ do
   T.eq("On", module:commands(), { "relay1State=1" })
   module.requests = {}
   send("Relay 1", "TRIGGER", { TIME = "500" })
-  T.eq("Trigger sends its time ahead of the pulse", module:commands(), { "pulseTime1=0.5&relay1State=2" })
+  T.eq("Trigger sends its time after the pulse", module:commands(), { "relay1State=2&pulseTime1=0.5" })
 end
 
 T.section("Two toggles before the module answers")
@@ -262,7 +262,48 @@ do
   T.eq("an on relay is turned off", module:commands(), { "relayState=0" })
   module.requests = {}
   send("Relay 1", "TRIGGER", { TIME = "500" })
-  T.eq("Trigger sends its time ahead of the pulse", module:commands(), { "pulseTime=0.5&relayState=2" })
+  T.eq("Trigger sends its time after the pulse", module:commands(), { "relayState=2&pulseTime=0.5" })
+end
+
+T.section("A WebRelay-Quad, which answers state.xml without HTTP headers")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("webrelay-quad")
+  CBW.load(IP)
+  T.eq("it connects", Properties["Driver Status"], "Connected")
+  T.truthy("each relay has a connection", CBW.bindingId("Relay 1") and CBW.bindingId("Relay 4"))
+  module.requests = {}
+  module.values.relay2state = "1"
+  CBW.clock.run(5000)
+  T.eq("a poll shows a change", Variables["Relay 2 State"], "1")
+  T.eq("read from the page with headers", { #module:requestsTo("/stateFull.xml"), #module:requestsTo("/state.xml") }, {
+    1,
+    0,
+  })
+  for _, case in ipairs({
+    { "ON", nil, "relay3State=1", "1" },
+    { "TOGGLE", nil, "relay3State=0", "0" },
+    { "TRIGGER", { TIME = "500" }, "relay3State=2&pulseTime3=0.5", "1" },
+    { "OFF", nil, "relay3State=0", "0" },
+  }) do
+    module.requests = {}
+    send("Relay 3", case[1], case[2])
+    T.eq(case[1] .. " is sent once", module:commands(), { case[3] })
+    T.eq("and its variable follows", Variables["Relay 3 State"], case[4])
+  end
+end
+
+T.section("A module that garbles one answer")
+do
+  CBW.fresh()
+  local module = CBW.Module.new("xw-210-i")
+  CBW.load(IP)
+  module.garbled = true
+  CBW.clock.run(5000)
+  T.eq("is a module not responding", Properties["Driver Status"], "Module not responding")
+  module.garbled = false
+  CBW.clock.run(5000)
+  T.eq("until its next answer", Properties["Driver Status"], "Connected")
 end
 
 T.section("Digital I/O commands")

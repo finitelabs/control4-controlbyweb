@@ -1,6 +1,8 @@
 -- Talks to one ControlByWeb module over its HTTP or HTTPS interface. Every read and command is a GET of
 -- state.xml, which answers with the module's state, so a command's answer is shown as a poll's
--- is. The username and password go in an Authorization header, never in the address.
+-- is. The original WebRelay and the WebRelay-Quad answer state.xml without HTTP headers, which the
+-- controller refuses, so their state is read from stateFull.xml. The username and password go in
+-- an Authorization header, never in the address.
 
 local JSON = require("JSON")
 
@@ -20,10 +22,14 @@ local TIMEOUT_S = 5
 --- The state page with each reading's unit, as the 400 Series and numbered models both serve it.
 local STATE_PATH = "/state.xml?showUnits=1"
 
+--- The state page with HTTP headers, on the models that answer state.xml without them.
+local FULL_STATE_PATH = "/stateFull.xml"
+
 --- @class ControlByWebFailure
 --- @field error string What went wrong, for the log.
 --- @field unauthorized boolean? The module refused the username and password.
 --- @field stale boolean? The answer came for the module as it was set before the last configure.
+--- @field headerless boolean? The module took the request and answered without HTTP headers.
 --- @field secure boolean? The secure connection to the module could not be made.
 --- @field empty boolean? The module answered with a state page that has no point the driver shows.
 
@@ -40,6 +46,7 @@ local STATE_PATH = "/state.xml?showUnits=1"
 --- @field _polling boolean Whether a poll waits for its answer.
 --- @field _sent integer Counts state reads and commands sent.
 --- @field _shown integer The count of the latest one whose answer was shown.
+--- @field _headerless boolean Whether the module answers state.xml without HTTP headers.
 --- @field _dialect ControlByWebDialect? The dialect of the last state shown, which commands are sent in.
 local Api = {}
 Api.__index = Api
@@ -47,7 +54,10 @@ Api.__index = Api
 --- Creates an API for a module that is not set yet.
 --- @return ControlByWebApi api
 function Api:new()
-  return setmetatable({ _generation = 0, _polling = false, _sent = 0, _shown = 0, _https = false }, self)
+  return setmetatable(
+    { _generation = 0, _polling = false, _sent = 0, _shown = 0, _https = false, _headerless = false },
+    self
+  )
 end
 
 --- Sets what receives the states the module answers with and the requests it does not answer.
@@ -73,6 +83,7 @@ function Api:configure(host, username, password, https)
   end
   self._generation = self._generation + 1
   self._polling = false
+  self._headerless = false
   self._dialect = nil
 end
 
@@ -110,6 +121,7 @@ function Api:_get(path)
     return reject({
       error = text,
       unauthorized = Select(failure, "code") == 401,
+      headerless = reason:find("Unsupported protocol", 1, true) ~= nil or nil,
       secure = self._https and (reason:find("SSL", 1, true) or reason:find("TLS", 1, true)) ~= nil or nil,
       stale = generation ~= self._generation or nil,
     })
@@ -126,6 +138,26 @@ local function datavalues(body)
   return type(values) == "table" and values or nil
 end
 
+--- GETs the state page, with a command's query when given. A module that answers it without HTTP
+--- headers has taken the command, so only its state is read again, never the command sent again.
+--- @param query string? A command's query, without the leading &.
+--- @return Deferred<string, ControlByWebFailure> body
+function Api:_statePage(query)
+  if self._headerless and query == nil then
+    return self:_get(FULL_STATE_PATH)
+  end
+  return self:_get(STATE_PATH .. (query and ("&" .. query) or "")):next(nil, function(failure)
+    if failure.stale or not failure.headerless then
+      return reject(failure)
+    end
+    return self:_get(FULL_STATE_PATH):next(function(body)
+      -- Kept only once the page is there: one garbled answer must not move a module that has no such page
+      self._headerless = datavalues(body) ~= nil
+      return body
+    end)
+  end)
+end
+
 --- Reads the state page, with a command's query when given, and hands what the module answers to
 --- the handlers. An answer to a request sent before one already shown is not shown: a poll
 --- answered after a command would show the state from before it.
@@ -135,7 +167,7 @@ function Api:_state(query)
   self._sent = self._sent + 1
   local sent = self._sent
   return self
-    :_get(STATE_PATH .. (query and ("&" .. query) or ""))
+    :_statePage(query)
     :next(function(body)
       local values = datavalues(body)
       if values == nil then
@@ -301,8 +333,8 @@ function Api:toggle(index, on)
 end
 
 --- Pulses a relay: on, then off after `seconds`, or after the module's own pulse time without
---- one. The pulse time goes ahead of the command, as the module applies it to the pulse that
---- follows it.
+--- one. The 400 Series applies a pulse time to the pulse that follows it, so it goes ahead of the
+--- command; the older models document it after the command.
 --- @param index string The relay's number on the module.
 --- @param seconds number? How long the pulse lasts.
 --- @return Deferred<ControlByWebState, ControlByWebFailure> state The module's state after it.
@@ -311,7 +343,9 @@ function Api:pulse(index, seconds)
   local query = command(points.Kind.RELAY, index, "2", self._dialect)
   if seconds ~= nil and seconds > 0 then
     local time = self._dialect == points.Dialect.ORIGINAL and "pulseTime" or ("pulseTime" .. index)
-    query = string.format("%s=%s&%s", time, queryNumber(seconds) or "", query)
+    time = string.format("%s=%s", time, queryNumber(seconds) or "")
+    local older = self._dialect == points.Dialect.NUMBERED or self._dialect == points.Dialect.ORIGINAL
+    query = older and (query .. "&" .. time) or (time .. "&" .. query)
   end
   return self:_state(query)
 end

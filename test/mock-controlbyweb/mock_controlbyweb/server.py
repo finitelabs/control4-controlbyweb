@@ -1,9 +1,9 @@
 """HTTP (and HTTPS) front end for one mock module, plus the control API.
 
 The module side answers GET requests the way the module's documented API and the measured
-firmware do: a missing page is HTTP 200 with an HTML body, the original WebRelay answers
-state.xml with no HTTP headers at all, and noReply=1 suppresses the state reply on the older
-models. The control API lives under /_mock/, a path a module never serves, and plays the field:
+firmware do: a missing page is HTTP 200 with an HTML body, the original WebRelay and the
+WebRelay-Quad answer state.xml with no HTTP headers at all, and noReply=1 suppresses the state
+reply on the older models. The control API lives under /_mock/, a path a module never serves, and plays the field:
 an input closing, a sensor reading, the link dropping.
 """
 
@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from .device import API_400, API_ORIGINAL, Device, render_json, render_xml
+from .device import API_400, Device, render_json, render_xml
 from .remote import RemoteServices
 
 log = logging.getLogger("mock_controlbyweb")
@@ -211,7 +211,7 @@ class Instance:
         pages = {"state": False}
         if d.has_custom_state():
             pages["customState"] = True
-        if d.api == API_ORIGINAL:
+        if d.headerless:
             pages["stateFull"] = False
         if stem not in pages or ext not in ("xml", "json") or (ext == "json" and d.api != API_400):
             return response(200, NOT_FOUND_HTML.encode()), False
@@ -229,13 +229,12 @@ class Instance:
         if commands:
             d.apply(commands, custom=custom)
         if d.api != API_400 and ("noReply", "1") in params:
-            if d.api == API_ORIGINAL and stem == "state":
+            if d.headerless and stem == "state":
                 return b"", True
             return response(200, b"", "text/xml"), False
         units = ("showUnits", "1") in params
         items = d.state_items(custom=custom, units=units, json_extra=(ext == "json"))
-        if d.api == API_ORIGINAL and stem == "state":
-            # The original WebRelay's state.xml reply carries no HTTP headers.
+        if d.headerless and stem == "state":
             return render_xml(items, declaration=False).encode(), True
         return self.page(items, ext), False
 
